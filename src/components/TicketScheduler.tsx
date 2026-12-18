@@ -92,7 +92,7 @@ const GLOBAL_JOB_NODE_IDS: Record<string, string> = {
 };
 
 export function jobNodeId(job: { jobId: string; jobType: string }): string {
-  return GLOBAL_JOB_NODE_IDS[job.jobId] ?? job.jobId;
+  return GLOBAL_JOB_NODE_IDS[job.jobId] ?? GLOBAL_JOB_NODE_IDS[job.jobType] ?? job.jobId;
 }
 
 /** Check if a scheduled job has already completed (output exists in Smithers) */

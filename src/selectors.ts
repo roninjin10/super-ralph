@@ -95,7 +95,8 @@ export function selectReviewTickets(
 }
 
 export function selectDiscoverTickets(ctx: SmithersCtx<RalphOutputs>): Ticket[] {
-  const discoverOutput = ctx.latest("discover", "discover");
+  const discoverOutput =
+    ctx.latest("discover", "discover") ?? ctx.latest("discover", "discovery");
   if (!discoverOutput || !Array.isArray((discoverOutput as any).tickets)) return [];
   const normalized: Ticket[] = [];
   for (const candidate of (discoverOutput as any).tickets) {
@@ -115,7 +116,8 @@ export function selectCompletedTicketIds(ctx: SmithersCtx<RalphOutputs>, tickets
 }
 
 export function selectProgressSummary(ctx: SmithersCtx<RalphOutputs>): string | null {
-  const progress = ctx.latest("progress", "update-progress");
+  const progress =
+    ctx.latest("progress", "update-progress") ?? ctx.latest("progress", "progress-update");
   return (progress as any)?.summary ?? null;
 }
 

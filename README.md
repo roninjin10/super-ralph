@@ -78,12 +78,32 @@ export default smithers((ctx) => (
     reviewChecklist={["Spec compliance", "Test coverage", "Security"]}
     maxConcurrency={12}
     agents={{
-      planning: new CodexAgent({ model: "gpt-5.3-codex", cwd: process.cwd(), yolo: true }),
-      implementation: new ClaudeCodeAgent({ model: "claude-sonnet-4-6", cwd: process.cwd() }),
-      testing: new ClaudeCodeAgent({ model: "claude-sonnet-4-6", cwd: process.cwd() }),
-      reviewing: new CodexAgent({ model: "gpt-5.3-codex", cwd: process.cwd(), yolo: true }),
-      reporting: new GeminiAgent({ model: "gemini-2.5-pro", cwd: process.cwd(), yolo: true }),
-      mergeQueue: new KimiAgent({ model: "kimi-code/kimi-for-coding", cwd: process.cwd(), yolo: true, thinking: true }),
+      planning: {
+        agent: new CodexAgent({ model: "gpt-5.3-codex", cwd: process.cwd(), yolo: true }),
+        description: "Plan and research next tickets.",
+        isScheduler: true,
+      },
+      implementation: {
+        agent: new ClaudeCodeAgent({ model: "claude-sonnet-4-6", cwd: process.cwd() }),
+        description: "Implement with TDD and jj workflows.",
+      },
+      testing: {
+        agent: new ClaudeCodeAgent({ model: "claude-sonnet-4-6", cwd: process.cwd() }),
+        description: "Run tests and validate behavior changes.",
+      },
+      reviewing: {
+        agent: new CodexAgent({ model: "gpt-5.3-codex", cwd: process.cwd(), yolo: true }),
+        description: "Review for regressions, spec drift, and correctness.",
+      },
+      reporting: {
+        agent: new GeminiAgent({ model: "gemini-2.5-pro", cwd: process.cwd(), yolo: true }),
+        description: "Write concise, accurate ticket status reports.",
+      },
+      mergeQueue: {
+        agent: new KimiAgent({ model: "kimi-code/kimi-for-coding", cwd: process.cwd(), yolo: true, thinking: true }),
+        description: "Land completed tickets onto main via speculative merge queue.",
+        isMergeQueue: true,
+      },
     }}
   >
     <PRD />
@@ -139,12 +159,16 @@ This means **no code lands on main without passing reviews AND post-rebase CI on
 ```tsx
 <SuperRalph
   agents={{
-    planning: ...,
-    implementation: ...,
-    testing: ...,
-    reviewing: ...,
-    reporting: ...,
-    mergeQueue: new KimiAgent({ model: "kimi-code/kimi-for-coding", cwd: process.cwd(), yolo: true, thinking: true }),
+    planning: { agent: planningAgent, description: "Plan and research next tickets.", isScheduler: true },
+    implementation: { agent: implementationAgent, description: "Implement tickets with TDD." },
+    testing: { agent: testingAgent, description: "Run tests and validate changes." },
+    reviewing: { agent: reviewingAgent, description: "Review code quality and spec compliance." },
+    reporting: { agent: reportingAgent, description: "Write ticket completion reports." },
+    mergeQueue: {
+      agent: new KimiAgent({ model: "kimi-code/kimi-for-coding", cwd: process.cwd(), yolo: true, thinking: true }),
+      description: "Coordinate speculative merge queue and land completed tickets.",
+      isMergeQueue: true,
+    },
   }}
   mergeQueueOrdering="report-complete-fifo"
   maxSpeculativeDepth={3}

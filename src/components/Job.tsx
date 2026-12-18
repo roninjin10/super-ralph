@@ -104,7 +104,12 @@ export function Job({
       if (!focus) return null;
       return wrapWorktree(`codebase-review-${focus.id}`,
         <Task id={jobNodeId(job)} output={outputs.category_review} agent={agent} retries={retries}>
-          <CategoryReviewPrompt categoryId={focus.id} categoryName={focus.name} relevantDirs={focusDirs[focus.id] ?? null} />
+          <CategoryReviewPrompt
+            categoryId={focus.id}
+            categoryName={focus.name}
+            specsPath={specsPath}
+            relevantDirs={focusDirs[focus.id] ?? null}
+          />
         </Task>
       );
     }
@@ -179,7 +184,7 @@ export function Job({
                   contextFilePath={contextFilePath} researchSummary={researchData?.summary ?? null}
                   evictionContext={evictionContext} planFilePath={planFilePath}
                   tddPatterns={["Write tests FIRST, then implementation"]}
-                  commitPrefix={prefix} mainBranch={mainBranch}
+                  commitPrefix={prefix}
                 />
               </Task>
             );
@@ -197,7 +202,7 @@ export function Job({
                   formatterCommands={Object.entries(buildCmds).map(([lang]) => `Format ${lang}`)}
                   verifyCommands={Object.values(buildCmds)}
                   architectureRules={[`Read ${specsPath} for patterns`]}
-                  commitPrefix={prefix} mainBranch={mainBranch} emojiPrefixes={emojiPrefixes}
+                  commitPrefix={prefix} emojiPrefixes={emojiPrefixes}
                 />
               </Task>
             );
@@ -209,7 +214,7 @@ export function Job({
                   testSuites={testSuites.length > 0 ? testSuites : Object.entries(testCmds).map(([name, command]) => ({
                     name: `${name} tests`, command, description: `Run ${name} tests`,
                   }))}
-                  fixCommitPrefix="🐛 fix" mainBranch={mainBranch}
+                  fixCommitPrefix="🐛 fix"
                 />
               </Task>
             );
@@ -218,6 +223,10 @@ export function Job({
               <Task id={jobNodeId(job)} output={outputs.build_verify} agent={agent} retries={retries}>
                 <BuildVerifyPrompt
                   ticketId={ticket.id} ticketTitle={ticket.title} ticketCategory={ticket.category}
+                  projectName={projectName}
+                  buildSteps={Object.entries(buildCmds).map(([name, command]) => ({
+                    name: `Build ${name}`, command, description: `Run ${name} build`,
+                  }))}
                   filesCreated={latestImpl?.filesCreated ?? null} filesModified={latestImpl?.filesModified ?? null}
                   whatWasDone={latestImpl?.whatWasDone ?? null}
                 />
@@ -244,7 +253,10 @@ export function Job({
                 <CodeReviewPrompt
                   ticketId={ticket.id} ticketTitle={ticket.title} ticketCategory={ticket.category}
                   filesCreated={latestImpl?.filesCreated ?? null} filesModified={latestImpl?.filesModified ?? null}
-                  reviewChecklist={reviewChecklist}
+                  qualityChecks={[
+                    ...(codeStyle ? [{ name: "Code Style", items: [codeStyle] }] : []),
+                    ...(reviewChecklist.length > 0 ? [{ name: "Review Checklist", items: reviewChecklist }] : []),
+                  ]}
                 />
               </Task>
             );
@@ -257,7 +269,7 @@ export function Job({
                   specIssues={latestSpecReview?.issues ?? null} codeSeverity={worstCodeSeverity}
                   codeFeedback={mergedCodeFeedback} codeIssues={mergedCodeIssues.length > 0 ? mergedCodeIssues : null}
                   validationCommands={Object.values(testCmds)}
-                  commitPrefix="🐛 fix" mainBranch={mainBranch} emojiPrefixes={emojiPrefixes}
+                  commitPrefix="🐛 fix" emojiPrefixes={emojiPrefixes}
                 />
               </Task>
             );
@@ -270,10 +282,12 @@ export function Job({
                   specSeverity={latestSpecReview?.severity ?? "none"} codeSeverity={worstCodeSeverity}
                   allIssuesResolved={(ctx.latest("review_fix", `${ticket.id}:review-fix`) as any)?.allIssuesResolved ?? true}
                   reviewRounds={1}
-                  goTests={latestTest?.goTestsPassed ? "PASS" : "FAIL"}
-                  rustTests={latestTest?.rustTestsPassed ? "PASS" : "FAIL"}
-                  e2eTests={latestTest?.e2eTestsPassed ? "PASS" : "FAIL"}
-                  sqlcGen={latestTest?.sqlcGenPassed ? "PASS" : "FAIL"}
+                  testResults={latestTest != null ? [
+                    { name: "Go tests", status: latestTest.goTestsPassed ? "PASS" : "FAIL" },
+                    { name: "Rust tests", status: latestTest.rustTestsPassed ? "PASS" : "FAIL" },
+                    { name: "E2E tests", status: latestTest.e2eTestsPassed ? "PASS" : "FAIL" },
+                    { name: "sqlc gen", status: latestTest.sqlcGenPassed ? "PASS" : "FAIL" },
+                  ] : []}
                 />
               </Task>
             );

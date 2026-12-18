@@ -6,12 +6,12 @@ This is a thorough audit of past work — NOT new feature development.
 ## Review Dimensions
 
 ### 1. Spec Compliance
-- Read the relevant specs in {props.specsPath}
-- Read {props.masterDecisionsFile} for master decisions
+- Read the relevant specs in {props.specsPath || 'the project specs directory'}
+{props.masterDecisionsFile ? `- Read ${props.masterDecisionsFile} for master decisions` : ''}
 - Compare our implementation against the spec requirements
 - Flag ANY deviations, missing features, or incorrect behavior
-- API routes must match {props.apiDesignSpec}
-- Database schema must match {props.engineeringSpec}
+{props.apiDesignSpec ? `- API routes must match ${props.apiDesignSpec}` : ''}
+{props.engineeringSpec ? `- Database schema must match ${props.engineeringSpec}` : ''}
 
 ### 2. Architecture Alignment
 {props.architecturePatterns && props.architecturePatterns.length > 0

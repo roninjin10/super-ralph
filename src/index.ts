@@ -33,16 +33,22 @@ import type { Ticket, RalphOutputs } from "./selectors";
 
 import {
   SuperRalph,
+  DEFAULT_MAX_ITERATIONS,
+  normalizeMaxIterations,
+  resolveAgent,
+  buildAgentPoolDescription,
   Job,
   ClarifyingQuestions,
   InterpretConfig,
   Monitor,
+  startMonitorSession,
   TicketResume,
   TicketScheduler,
   ticketScheduleSchema,
   scheduledJobSchema,
   computePipelineStage,
   isJobComplete,
+  jobNodeId,
   JOB_TYPE_TO_OUTPUT_KEY,
   AgenticMergeQueue,
   mergeQueueResultSchema,
@@ -63,11 +69,11 @@ import {
   getResumableTickets,
   pipelineStageIndex,
 } from "./durability";
-import type { SuperRalphProps } from "./components/SuperRalph";
+import type { SuperRalphProps, AgentPoolEntry } from "./components/SuperRalph";
 import type { JobProps } from "./components/Job";
 import type { ClarifyingQuestionsOutput, ClarifyingQuestionsProps } from "./components/ClarifyingQuestions";
 import type { InterpretConfigOutput, InterpretConfigProps } from "./components/InterpretConfig";
-import type { MonitorOutput, MonitorProps } from "./components/Monitor";
+import type { MonitorOutput, MonitorProps, MonitorSessionHandle, MonitorSessionOptions } from "./components/Monitor";
 import type { TicketResumeProps } from "./components/TicketResume";
 import type { TicketSchedule, TicketScheduleJob, TicketSchedulerProps, TicketState } from "./components/TicketScheduler";
 import type { AgenticMergeQueueProps, AgenticMergeQueueTicket, MergeQueueResult } from "./components/AgenticMergeQueue";
@@ -100,16 +106,22 @@ export {
 
   // Components
   SuperRalph,
+  DEFAULT_MAX_ITERATIONS,
+  normalizeMaxIterations,
+  resolveAgent,
+  buildAgentPoolDescription,
   Job,
   ClarifyingQuestions,
   InterpretConfig,
   Monitor,
+  startMonitorSession,
   TicketResume,
   TicketScheduler,
   ticketScheduleSchema,
   scheduledJobSchema,
   computePipelineStage,
   isJobComplete,
+  jobNodeId,
   JOB_TYPE_TO_OUTPUT_KEY,
   AgenticMergeQueue,
   mergeQueueResultSchema,
@@ -135,6 +147,7 @@ export type {
   Ticket,
   RalphOutputs,
   SuperRalphProps,
+  AgentPoolEntry,
   JobProps,
   SuperRalphContext,
   UseSuperRalphConfig,
@@ -144,6 +157,8 @@ export type {
   InterpretConfigProps,
   MonitorOutput,
   MonitorProps,
+  MonitorSessionHandle,
+  MonitorSessionOptions,
   TicketResumeProps,
   TicketSchedule,
   TicketScheduleJob,

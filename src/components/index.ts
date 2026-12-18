@@ -1,5 +1,11 @@
-export { SuperRalph } from "./SuperRalph";
-export type { SuperRalphProps } from "./SuperRalph";
+export {
+  SuperRalph,
+  DEFAULT_MAX_ITERATIONS,
+  normalizeMaxIterations,
+  resolveAgent,
+  buildAgentPoolDescription,
+} from "./SuperRalph";
+export type { SuperRalphProps, AgentPoolEntry } from "./SuperRalph";
 
 export { Job } from "./Job";
 export type { JobProps } from "./Job";
@@ -10,10 +16,10 @@ export type { ClarifyingQuestionsOutput, ClarifyingQuestionsProps } from "./Clar
 export { InterpretConfig, interpretConfigOutputSchema } from "./InterpretConfig";
 export type { InterpretConfigOutput, InterpretConfigProps } from "./InterpretConfig";
 
-export { Monitor, monitorOutputSchema } from "./Monitor";
-export type { MonitorOutput, MonitorProps } from "./Monitor";
+export { Monitor, monitorOutputSchema, startMonitorSession } from "./Monitor";
+export type { MonitorOutput, MonitorProps, MonitorSessionHandle, MonitorSessionOptions } from "./Monitor";
 
-export { TicketScheduler, ticketScheduleSchema, scheduledJobSchema, computePipelineStage, isJobComplete, JOB_TYPE_TO_OUTPUT_KEY } from "./TicketScheduler";
+export { TicketScheduler, ticketScheduleSchema, scheduledJobSchema, computePipelineStage, isJobComplete, jobNodeId, JOB_TYPE_TO_OUTPUT_KEY } from "./TicketScheduler";
 export type { TicketSchedule, TicketScheduleJob, TicketSchedulerProps, TicketState } from "./TicketScheduler";
 
 export { TicketResume } from "./TicketResume";

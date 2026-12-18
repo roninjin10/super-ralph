@@ -17,6 +17,6 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["@types/react", "bun-types"]
   },
-  "include": ["src/**/*"],
+  "include": ["src/**/*", "scripts/**/*", "tests/**/*"],
   "exclude": ["node_modules"]
 }

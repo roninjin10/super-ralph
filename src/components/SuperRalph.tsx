@@ -8,8 +8,21 @@ import { computePipelineStage, isJobComplete, type TicketSchedule, type TicketSt
 import { TicketScheduler } from "./TicketScheduler";
 import { AgenticMergeQueue } from "./AgenticMergeQueue";
 import { Job } from "./Job";
-import { Monitor } from "./Monitor";
 import type { ScheduledJob } from "../scheduledTasks";
+
+/**
+ * smithers-orchestrator 0.x serializes numeric JSX props via String() and parses
+ * them back with parseNum() which checks Number.isFinite(num), silently falling
+ * back to 5 when passed Infinity. Use a finite max safe integer instead.
+ */
+export const DEFAULT_MAX_ITERATIONS = Number.MAX_SAFE_INTEGER;
+
+export function normalizeMaxIterations(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) {
+    return DEFAULT_MAX_ITERATIONS;
+  }
+  return Math.floor(value);
+}
 
 // --- Props ---
 
@@ -28,7 +41,9 @@ export type SuperRalphProps = {
   reviewChecklist: string[];
 
   maxConcurrency: number;
+  maxIterations?: number;
   taskRetries?: number;
+  repoRoot?: string;
 
   agents: Record<string, {
     agent: any;
@@ -51,17 +66,32 @@ export type SuperRalphProps = {
   children?: ReactNode;
 };
 
-type AgentPool = Record<string, { agent: any; description: string; isScheduler?: boolean; isMergeQueue?: boolean }>;
+export type AgentPoolEntry = {
+  agent: any;
+  description: string;
+  isScheduler?: boolean;
+  isMergeQueue?: boolean;
+};
 
-function resolveAgent(pool: AgentPool, agentId: string | undefined): AgentLike {
-  if (agentId && pool[agentId]) return pool[agentId].agent;
-  return Object.values(pool)[0]?.agent;
+type AgentPool = Record<string, AgentPoolEntry>;
+
+export function resolveAgent(pool: AgentPool, agentId: string | undefined): AgentLike {
+  const entry = (agentId && pool[agentId]) ? pool[agentId] : Object.values(pool)[0];
+  if (!entry) return undefined as any;
+  if (typeof entry === "object" && "agent" in entry) return entry.agent;
+  return entry as unknown as AgentLike;
 }
 
-function buildAgentPoolDescription(pool: AgentPool): string {
+export function buildAgentPoolDescription(pool: AgentPool): string {
   const entries = Object.entries(pool);
   if (entries.length === 0) return "(no agents registered)";
-  const rows = entries.map(([id, { description }]) => `| ${id} | ${description} |`);
+  const rows = entries.map(([id, entry]) => {
+    const description =
+      entry && typeof entry === "object" && "description" in entry && entry.description
+        ? entry.description
+        : id;
+    return `| ${id} | ${description} |`;
+  });
   return ["| Agent ID | Description |", "|----------|-------------|", ...rows].join("\n");
 }
 
@@ -94,7 +124,8 @@ function hasTicketsReadyToAdvance(ticketStates: TicketState[]): boolean {
 export function SuperRalph({
   ctx, focuses, outputs,
   projectId, projectName, specsPath, referenceFiles, buildCmds, testCmds,
-  codeStyle, reviewChecklist, maxConcurrency, taskRetries = 3,
+  codeStyle, reviewChecklist, maxConcurrency, maxIterations, taskRetries = 3,
+  repoRoot = process.cwd(),
   agents: agentPool,
   progressFile = "PROGRESS.md",
   findingsFile = "docs/test-suite-findings.md",
@@ -111,12 +142,13 @@ export function SuperRalph({
   const { completed: completedTicketIds, unfinished: unfinishedTickets } = selectAllTickets(ctx, focuses);
   const progressSummary = selectProgressSummary(ctx);
   const { prefix = "📝", mainBranch = "main", emojiPrefixes = "✨ feat, 🐛 fix, ♻️ refactor, 📝 docs, 🧪 test" } = commitConfig;
+  const effectiveMaxIterations = normalizeMaxIterations(maxIterations);
 
   // Resolve scheduler + merge queue agents from pool flags
   const agentIds = Object.keys(agentPool);
   const defaultAgentId = agentIds[0];
-  const schedulerAgentId = Object.entries(agentPool).find(([, e]) => e.isScheduler)?.[0] ?? defaultAgentId;
-  const mergeQueueAgentId = Object.entries(agentPool).find(([, e]) => e.isMergeQueue)?.[0] ?? schedulerAgentId;
+  const schedulerAgentId = Object.entries(agentPool).find(([, e]) => e?.isScheduler)?.[0] ?? defaultAgentId;
+  const mergeQueueAgentId = Object.entries(agentPool).find(([, e]) => e?.isMergeQueue)?.[0] ?? schedulerAgentId;
   const schedulerAgent = resolveAgent(agentPool, schedulerAgentId);
   const agentPoolContext = buildAgentPoolDescription(agentPool);
   const ciCommands = postLandChecks.length > 0 ? postLandChecks : Object.values(testCmds);
@@ -182,9 +214,9 @@ export function SuperRalph({
   };
 
   return (
-    <>
+    <Parallel>
       {/* Scheduler loop - runs continuously, schedules jobs whenever there's capacity */}
-      <Ralph until={false} maxIterations={Infinity} onMaxReached="return-last">
+      <Ralph id="scheduler" until={false} maxIterations={effectiveMaxIterations} onMaxReached="return-last">
         {activeCount < maxConcurrency && (
           <TicketScheduler
             ctx={ctx} ticketStates={ticketStates} activeJobs={activeJobs}
@@ -193,14 +225,10 @@ export function SuperRalph({
             output={outputs.ticket_schedule} completedTicketIds={completedTicketIds}
           />
         )}
-        <Monitor
-          ctx={ctx} output={outputs.monitor} activeJobs={activeJobs}
-          ticketStates={ticketStates} maxConcurrency={maxConcurrency}
-        />
       </Ralph>
 
       {/* Execution loop - runs scheduled jobs in parallel */}
-      <Ralph until={false} maxIterations={Infinity} onMaxReached="return-last">
+      <Ralph id="execution" until={false} maxIterations={effectiveMaxIterations} onMaxReached="return-last">
         <Parallel maxConcurrency={maxConcurrency}>
           {activeJobs.map(job => (
             <Job key={job.jobId} job={job} agent={resolveAgent(agentPool, job.agentId)} {...jobProps} />
@@ -209,15 +237,15 @@ export function SuperRalph({
       </Ralph>
 
       {/* Merge queue loop - runs independently */}
-      <Ralph until={false} maxIterations={Infinity} onMaxReached="return-last">
+      <Ralph id="merge-queue" until={false} maxIterations={effectiveMaxIterations} onMaxReached="return-last">
         <AgenticMergeQueue
           ctx={ctx} outputs={outputs} tickets={mergeQueueTickets}
           agent={resolveAgent(agentPool, mergeQueueAgentId)}
           postLandChecks={ciCommands} preLandChecks={preLandChecks}
-          repoRoot={process.cwd()} mainBranch={mainBranch}
+          repoRoot={repoRoot} mainBranch={mainBranch}
           maxSpeculativeDepth={maxSpeculativeDepth} output={outputs.land}
         />
       </Ralph>
-    </>
+    </Parallel>
   );
 }

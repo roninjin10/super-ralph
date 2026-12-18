@@ -275,7 +275,7 @@ const cliDir = import.meta.dir || dirname(fileURLToPath(import.meta.url));
 const superRalphSourceRoot = dirname(dirname(cliDir));
 const runningFromSource = existsSync(join(superRalphSourceRoot, 'src/components/SuperRalph.tsx'));
 
-function renderWorkflowFile(params: {
+export function renderWorkflowFile(params: {
   promptText: string;
   promptSpecPath: string;
   repoRoot: string;
@@ -360,51 +360,72 @@ const testingAgent = choose("claude", "Run tests and validate behavior changes."
 const reviewingAgent = choose("codex", "Review for regressions, spec drift, and correctness.");
 const reportingAgent = choose("claude", "Write concise, accurate ticket status reports.");
 
-export default smithers((ctx) => (
-  <Workflow name="super-ralph-full">
-    <Sequence>
-      {/* Step 1: Interpret Config (clarification session already collected by CLI) */}
-      <InterpretConfig
-        prompt={PROMPT_TEXT}
-        clarificationSession={CLARIFICATION_SESSION}
-        repoRoot={REPO_ROOT}
-        fallbackConfig={FALLBACK_CONFIG}
-        packageScripts={PACKAGE_SCRIPTS}
-        detectedAgents={{
-          claude: HAS_CLAUDE,
-          codex: HAS_CODEX,
-          gh: false,
-        }}
-        agent={planningAgent}
-      />
+export default smithers((ctx) => {
+  const interpretedConfig = (ctx.latest("interpret_config", "interpret-config") as any) || FALLBACK_CONFIG;
 
-      {/* Step 2: Run SuperRalph + Monitor in Parallel */}
-      <Parallel>
-        <SuperRalph
-          ctx={ctx}
-          outputs={outputs}
-          {...((ctx.outputMaybe("interpret-config", outputs.interpret_config) as any) || FALLBACK_CONFIG)}
-          agents={{
-            planning: planningAgent,
-            implementation: implementationAgent,
-            testing: testingAgent,
-            reviewing: reviewingAgent,
-            reporting: reportingAgent,
-          }}
-        />
-
-        <Monitor
-          dbPath={DB_PATH}
-          runId={ctx.runId}
-          config={(ctx.outputMaybe("interpret-config", outputs.interpret_config) as any) || FALLBACK_CONFIG}
-          clarificationSession={CLARIFICATION_SESSION}
+  return (
+    <Workflow name="super-ralph-full">
+      <Sequence>
+        {/* Step 1: Interpret Config (clarification session already collected by CLI) */}
+        <InterpretConfig
           prompt={PROMPT_TEXT}
+          clarificationSession={CLARIFICATION_SESSION}
           repoRoot={REPO_ROOT}
+          fallbackConfig={FALLBACK_CONFIG}
+          packageScripts={PACKAGE_SCRIPTS}
+          detectedAgents={{
+            claude: HAS_CLAUDE,
+            codex: HAS_CODEX,
+            gh: false,
+          }}
+          agent={planningAgent}
         />
-      </Parallel>
-    </Sequence>
-  </Workflow>
-));
+
+        {/* Step 2: Run SuperRalph + Monitor in Parallel */}
+        <Parallel>
+          <SuperRalph
+            ctx={ctx}
+            outputs={outputs}
+            {...interpretedConfig}
+            repoRoot={REPO_ROOT}
+            agents={{
+              planning: {
+                agent: planningAgent,
+                description: "Plan and research next tickets.",
+                isScheduler: true,
+              },
+              implementation: {
+                agent: implementationAgent,
+                description: "Implement with test-driven development and jj workflows.",
+              },
+              testing: {
+                agent: testingAgent,
+                description: "Run tests and validate behavior changes.",
+              },
+              reviewing: {
+                agent: reviewingAgent,
+                description: "Review for regressions, spec drift, and correctness.",
+              },
+              reporting: {
+                agent: reportingAgent,
+                description: "Write concise, accurate ticket status reports.",
+              },
+            }}
+          />
+
+          <Monitor
+            dbPath={DB_PATH}
+            runId={ctx.runId}
+            config={interpretedConfig}
+            clarificationSession={CLARIFICATION_SESSION}
+            prompt={PROMPT_TEXT}
+            repoRoot={REPO_ROOT}
+          />
+        </Parallel>
+      </Sequence>
+    </Workflow>
+  );
+});
 `;
 }
 
@@ -752,7 +773,9 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error("\n❌ Error:", error.message);
-  process.exit(1);
-});
+if (import.meta.main) {
+  main().catch((error) => {
+    console.error("\n❌ Error:", error.message);
+    process.exit(1);
+  });
+}

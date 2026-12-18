@@ -6,6 +6,7 @@
  */
 
 import { readFile, writeFile } from "node:fs/promises";
+import { answerBox, hintRows, questionWidth, removeLastCharacter, renderTabs } from "./question-layout.ts";
 import type { ClarificationQuestion, ClarificationAnswer } from "./clarifications.ts";
 
 type AnswerState = {
@@ -13,24 +14,6 @@ type AnswerState = {
   isCustom: boolean;
   value: string;
 };
-
-function renderTabs(currentIdx: number, total: number, answered: boolean[]) {
-  const tabs: string[] = [];
-  for (let i = 0; i < total; i++) {
-    const num = i + 1;
-    const isCurrent = i === currentIdx;
-    const isAnswered = answered[i];
-    
-    if (isCurrent) {
-      tabs.push(`\x1b[1m\x1b[36m[${num}]\x1b[0m`); // Bold cyan for current
-    } else if (isAnswered) {
-      tabs.push(`\x1b[32m[${num}]\x1b[0m`); // Green for answered
-    } else {
-      tabs.push(`\x1b[90m[${num}]\x1b[0m`); // Gray for unanswered
-    }
-  }
-  return tabs.join(" ");
-}
 
 async function promptMultipleChoice(params: {
   question: string;
@@ -43,10 +26,10 @@ async function promptMultipleChoice(params: {
 }): Promise<{ index: number; isCustom: boolean; customValue?: string; navigateTo?: number }> {
   return await new Promise((resolve) => {
     let selectedIndex = params.previousAnswer?.index ?? 0;
-    let customInputMode = false;
+    let needsAnswer = false;
     let customInputValue = params.previousAnswer?.isCustom ? params.previousAnswer.value : "";
     const totalChoices = params.choices.length + (params.allowCustom ? 1 : 0);
-    
+
     if (selectedIndex >= totalChoices) selectedIndex = 0;
 
     if (process.stdin.isTTY) {
@@ -57,99 +40,90 @@ async function promptMultipleChoice(params: {
 
     const render = () => {
       process.stdout.write("\x1B[2J\x1B[H");
-      
-      // Tab bar at top
-      console.log(renderTabs(params.questionIndex, params.totalQuestions, params.answered));
+
+      const width = questionWidth();
+      const editing = params.allowCustom && selectedIndex === params.choices.length;
+      const compact = width < 56 || (process.stdout.rows || 24) < 24;
+      console.log(renderTabs(params.questionIndex, params.answered, width));
       console.log("");
-      
+
       // Progress
       console.log(`\x1b[1mQuestion ${params.questionIndex + 1} of ${params.totalQuestions}\x1b[0m\n`);
-      
+
       // Question
       console.log(`${params.question}\n`);
 
       // Choices
       for (let i = 0; i < params.choices.length; i++) {
         const choice = params.choices[i];
-        const prefix = i === selectedIndex && !customInputMode ? "→ " : "  ";
-        const highlight = i === selectedIndex && !customInputMode ? "\x1b[1m\x1b[36m" : "";
-        const reset = i === selectedIndex && !customInputMode ? "\x1b[0m" : "";
+        const prefix = i === selectedIndex ? "→ " : "  ";
+        const highlight = i === selectedIndex ? "\x1b[1m\x1b[36m" : "";
+        const reset = i === selectedIndex ? "\x1b[0m" : "";
         console.log(`${highlight}${prefix}${i + 1}. ${choice.label}${reset}`);
-        console.log(`     ${choice.description}\n`);
+        if (!compact || i === selectedIndex) console.log(`     ${choice.description}`);
+        if (!compact) console.log("");
       }
 
       if (params.allowCustom) {
         const customIndex = params.choices.length;
-        const isCustomSelected = customIndex === selectedIndex;
-        const prefix = isCustomSelected && !customInputMode ? "→ " : "  ";
-        const highlight = isCustomSelected && !customInputMode ? "\x1b[1m\x1b[36m" : "";
-        const reset = isCustomSelected && !customInputMode ? "\x1b[0m" : "";
+        const prefix = editing ? "→ " : "  ";
+        const highlight = editing ? "\x1b[1m\x1b[36m" : "";
+        const reset = editing ? "\x1b[0m" : "";
 
         console.log(`${highlight}${prefix}${customIndex + 1}. Custom Answer${reset}`);
-        console.log(`     Write your own answer\n`);
+        if (!compact && !editing) console.log("     Write your own answer");
 
-        if (isCustomSelected || customInputMode) {
+        if (editing) {
           console.log("\x1b[1m\x1b[33m✎ Your answer:\x1b[0m");
-          console.log(`┌${"─".repeat(78)}┐`);
-          const displayValue = customInputValue.slice(0, 76);
-          console.log(`│ \x1b[36m${displayValue}\x1b[7m \x1b[0m${" ".repeat(Math.max(0, 76 - displayValue.length))}│`);
-          console.log(`└${"─".repeat(78)}┘`);
+          console.log(answerBox(customInputValue, width));
+          if (needsAnswer) console.log("Type an answer or choose a preset.");
         }
       }
 
-      // Navigation hints
-      console.log("\n\x1b[90m" + "─".repeat(80) + "\x1b[0m");
       const hints = [
-        "↑/↓: Navigate choices",
-        "Enter: Confirm",
-        "←/→ or ,/.: Switch question",
-        params.questionIndex === params.totalQuestions - 1 ? "F: Finish" : null,
-        "Ctrl+C: Cancel",
-        "1-" + totalChoices + ": Quick select",
-      ].filter(Boolean);
-      console.log("\x1b[90m" + hints.join(" | ") + "\x1b[0m");
+        "↑↓ Choices", "←→ Questions", "Enter Confirm",
+        ...(!editing ? [`1–${Math.min(9, totalChoices)} Select`] : []),
+        ...(!editing && params.questionIndex === params.totalQuestions - 1 ? ["F Finish"] : []),
+        "Ctrl+C Cancel",
+      ];
+      console.log("\x1b[90m" + "─".repeat(width) + "\x1b[0m");
+      console.log(hintRows(hints, width));
     };
 
+    process.stdout.on("resize", render);
     render();
 
     const onKeypress = async (key: string) => {
       const isOnCustomOption = params.allowCustom && selectedIndex === params.choices.length;
 
-      if (key === "\u001b[A") {
-        selectedIndex = (selectedIndex - 1 + totalChoices) % totalChoices;
-        if (!isOnCustomOption) {
-          customInputValue = "";
-          customInputMode = false;
-        }
+      if (key === "\u001b[A" || key === "\u001b[B") {
+        const step = key === "\u001b[A" ? -1 : 1;
+        selectedIndex = (selectedIndex + step + totalChoices) % totalChoices;
+        needsAnswer = false;
         render();
-      } else if (key === "\u001b[B") {
-        selectedIndex = (selectedIndex + 1) % totalChoices;
-        if (!isOnCustomOption) {
-          customInputValue = "";
-          customInputMode = false;
+      } else if (key === "\u001b[D" || key === "\u001b[C" || (!isOnCustomOption && (key === "," || key === "."))) {
+        // Keep punctuation literal in the editor. An empty custom row has
+        // no corresponding preset to save when leaving the question.
+        if (isOnCustomOption && !customInputValue.trim()) {
+          needsAnswer = true;
+          render();
+          return;
         }
-        render();
-      } else if (key === "\u001b[D" || key === "," || key === "\u001b[C" || key === ".") {
-        // Left/right arrows or comma/period to switch questions
         const direction = (key === "\u001b[D" || key === ",") ? -1 : 1;
         const newIndex = params.questionIndex + direction;
         if (newIndex >= 0 && newIndex < params.totalQuestions) {
           cleanup();
-          resolve({ 
-            index: selectedIndex, 
-            isCustom: customInputMode || (isOnCustomOption && customInputValue.length > 0), 
-            customValue: customInputValue,
-            navigateTo: newIndex 
+          resolve({
+            index: selectedIndex,
+            isCustom: !!isOnCustomOption,
+            customValue: customInputValue.trim(),
+            navigateTo: newIndex
           });
         }
-      } else if (key === "f" || key === "F") {
+      } else if (!isOnCustomOption && (key === "f" || key === "F")) {
         if (params.questionIndex === params.totalQuestions - 1) {
           cleanup();
-          resolve({ 
-            index: selectedIndex, 
-            isCustom: customInputMode || (isOnCustomOption && customInputValue.length > 0), 
-            customValue: customInputValue 
-          });
+          resolve({ index: selectedIndex, isCustom: false });
         }
       } else if (key === "\r" || key === "\n") {
         if (isOnCustomOption) {
@@ -157,7 +131,7 @@ async function promptMultipleChoice(params: {
             cleanup();
             resolve({ index: params.choices.length, isCustom: true, customValue: customInputValue.trim() });
           } else {
-            customInputMode = true;
+            needsAnswer = true;
             render();
           }
         } else {
@@ -170,26 +144,25 @@ async function promptMultipleChoice(params: {
         process.exit(1);
       } else if (key === "\u007f" || key === "\b") {
         if (isOnCustomOption && customInputValue.length > 0) {
-          customInputValue = customInputValue.slice(0, -1);
-          customInputMode = true;
+          customInputValue = removeLastCharacter(customInputValue);
+          needsAnswer = false;
           render();
         }
-      } else if (key.length === 1 && key >= " " && key <= "~") {
-        const num = parseInt(key, 10);
-        if (!isNaN(num) && num >= 1 && num <= totalChoices && !customInputMode) {
+      } else if (key && !/[\x00-\x1f\x7f-\x9f]/.test(key)) {
+        const num = key.length === 1 ? Number(key) : NaN;
+        if (!isNaN(num) && num >= 1 && num <= totalChoices && !isOnCustomOption) {
           selectedIndex = num - 1;
-          customInputValue = "";
-          customInputMode = false;
           render();
         } else if (isOnCustomOption) {
           customInputValue += key;
-          customInputMode = true;
+          needsAnswer = false;
           render();
         }
       }
     };
 
     const cleanup = () => {
+      process.stdout.removeListener("resize", render);
       process.stdin.removeListener("data", onKeypress);
       if (process.stdin.isTTY) {
         process.stdin.setRawMode(false);
@@ -223,7 +196,7 @@ async function main() {
   const answers: ClarificationAnswer[] = [];
   const answerStates: (AnswerState | undefined)[] = new Array(questions.length).fill(undefined);
   const answered: boolean[] = new Array(questions.length).fill(false);
-  
+
   let currentQuestionIndex = 0;
 
   while (currentQuestionIndex < questions.length) {
@@ -268,7 +241,7 @@ async function main() {
   for (let i = 0; i < questions.length; i++) {
     const state = answerStates[i];
     const q = questions[i];
-    
+
     if (!state) {
       answers.push({
         question: q.question,
@@ -293,9 +266,9 @@ async function main() {
 
   // Summary
   process.stdout.write("\x1B[2J\x1B[H");
-  console.log("\n" + "=".repeat(80));
+  console.log("\n" + "=".repeat(questionWidth()));
   console.log("CLARIFICATION COMPLETE");
-  console.log("=".repeat(80) + "\n");
+  console.log("=".repeat(questionWidth()) + "\n");
 
   const summary = answers
     .map((a, i) => `${i + 1}. ${a.question}\n   → ${a.answer}`)

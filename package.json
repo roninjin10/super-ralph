@@ -1,6 +1,6 @@
 {
   "name": "super-ralph",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Reusable Ralph workflow pattern - ticket-driven development with multi-agent review loops",
   "author": "William Cory",
   "license": "MIT",
@@ -21,16 +21,17 @@
     "LICENSE"
   ],
   "engines": {
-    "bun": ">=1.3.0"
+    "node": "^22.24.0 || ^24.24.0 || >=26.15.1",
+    "bun": ">=1.4.5"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/evmts/super-ralph.git"
+    "url": "https://github.com/roninjin10/super-ralph.git"
   },
   "bugs": {
-    "url": "https://github.com/evmts/super-ralph/issues"
+    "url": "https://github.com/roninjin10/super-ralph/issues"
   },
-  "homepage": "https://github.com/evmts/super-ralph#readme",
+  "homepage": "https://github.com/roninjin10/super-ralph#readme",
   "keywords": [
     "ai",
     "workflow",
@@ -46,20 +47,24 @@
     "cli": "bun run src/cli/index.ts"
   },
   "peerDependencies": {
-    "smithers-orchestrator": "*"
+    "smithers-orchestrator": "^0.15.1"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/react": "^18.2.0",
-    "bun-types": "^1.3.9",
-    "typescript": "^5.6.0"
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "bun-types": "^1.4.5",
+    "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "@effect/opentelemetry": "0.63.0"
   },
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
-    "@opentui/core": "^0.1.81",
-    "better-sqlite3": "^11.0.0"
+    "@opentui/core": "^0.9.19",
+    "better-sqlite3": "^13.2.0"
   }
 }

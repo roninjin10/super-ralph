@@ -66,7 +66,7 @@ export async function startMonitorSession({
   const { Database } = await import("bun:sqlite");
 
   const renderer = await createCliRenderer({
-    useAlternateScreen,
+    screenMode: useAlternateScreen ? "alternate-screen" : "main-screen",
     useMouse: false,
     exitOnCtrlC: false,
   });

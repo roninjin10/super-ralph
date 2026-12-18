@@ -29,6 +29,7 @@ export function makeTestCtx<Schema>(opts: {
 
   return {
     runId,
+    auth: null,
     iteration,
     iterations,
     input,

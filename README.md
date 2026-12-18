@@ -8,8 +8,10 @@ Supports subscriptions.
 
 ## Installation
 
+Use Bun 1.4.5 or later. This release uses Smithers 0.15's promise-based workflow API and generic `SmithersCtx`. Smithers 0.16 and later changed both interfaces.
+
 ```bash
-bun add super-ralph smithers-orchestrator
+bun add super-ralph smithers-orchestrator@^0.15.1
 ```
 
 ## CLI

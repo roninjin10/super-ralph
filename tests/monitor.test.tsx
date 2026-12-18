@@ -29,21 +29,23 @@ describe("Monitor OpenTUI input & non-blocking Parallel execution (Issues #2, #6
 
     try {
       const renderer = session.renderer;
-      // Monitor's handler must be at index 0 (before OpenTUI's internal _keyHandler.processInput)
-      expect(Array.isArray(renderer.inputHandlers)).toBe(true);
-      expect(renderer.inputHandlers.length).toBeGreaterThan(1);
+      // A handled input must be consumed before OpenTUI emits a keypress.
+      const unhandled: string[] = [];
+      renderer.keyInput.on("keypress", (event: { name: string }) => unhandled.push(event.name));
+      const send = (key: string) => renderer.stdin.emit("data", Buffer.from(key));
 
       // Navigate on empty task list must not crash or produce negative selection
-      renderer._stdinBuffer.emit("data", "\x1b[B");
-      renderer._stdinBuffer.emit("data", "\x1b[A");
+      send("\x1b[B");
+      send("\x1b[A");
 
       // Tab toggles focus between list and detail
-      renderer._stdinBuffer.emit("data", "\t");
+      send("\t");
       expect(renderer.isDestroyed).toBe(false);
 
       // Pressing 'q' must reach Monitor's handler and destroy the renderer
-      renderer._stdinBuffer.emit("data", "q");
+      send("q");
       expect(renderer.isDestroyed).toBe(true);
+      expect(unhandled).toEqual([]);
     } finally {
       session.stop();
       cleanupDb(dbPath);
@@ -64,7 +66,7 @@ describe("Monitor OpenTUI input & non-blocking Parallel execution (Issues #2, #6
 
     const completions: string[] = [];
     let maxIterationSeen = -1;
-    let monitorHandle: { stop: () => void } | null = null;
+    const session: { handle?: { stop: () => void } } = {};
 
     const workflow = smithers((ctx) => {
       const iteration = ctx.iteration ?? 0;
@@ -92,7 +94,7 @@ describe("Monitor OpenTUI input & non-blocking Parallel execution (Issues #2, #6
               pollIntervalMs={60_000}
               useAlternateScreen={false}
               onSession={(handle) => {
-                monitorHandle = handle;
+                session.handle = handle;
               }}
             />
           </Parallel>
@@ -121,7 +123,7 @@ describe("Monitor OpenTUI input & non-blocking Parallel execution (Issues #2, #6
       ]);
     } finally {
       clearTimeout(timeout);
-      monitorHandle?.stop();
+      session.handle?.stop();
       cleanupDb(dbPath);
     }
   });

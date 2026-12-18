@@ -14,6 +14,8 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "strict": false,
+    "strictNullChecks": true,
+    "useDefineForClassFields": false,
     "forceConsistentCasingInFileNames": true,
     "types": ["@types/react", "bun-types"]
   },

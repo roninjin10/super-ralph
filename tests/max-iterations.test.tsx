@@ -37,7 +37,7 @@ describe("Ralph maxIterations serialization & unbounded loop fix (Issue #7)", ()
     expect(DEFAULT_MAX_ITERATIONS).toBeGreaterThan(5);
     expect(smithersParseNum(String(DEFAULT_MAX_ITERATIONS), 5)).toBe(DEFAULT_MAX_ITERATIONS);
 
-    // Confirm upstream smithers-orchestrator 0.x parseNum clamps Infinity to 5
+    // Exercise the older parser behavior that motivated this normalization
     expect(smithersParseNum(String(Infinity), 5)).toBe(5);
 
     expect(normalizeMaxIterations(undefined)).toBe(DEFAULT_MAX_ITERATIONS);
@@ -134,7 +134,7 @@ describe("Ralph maxIterations serialization & unbounded loop fix (Issue #7)", ()
     }
   });
 
-  test("confirms raw maxIterations={Infinity} in smithers-orchestrator 0.x is clamped to 5 iterations", async () => {
+  test("Smithers 0.15 honors the stopping condition past five iterations with raw Infinity", async () => {
     const dbPath = `/tmp/super-ralph-max-iter-inf-${Date.now()}.db`;
     cleanupDb(dbPath);
 
@@ -148,7 +148,7 @@ describe("Ralph maxIterations serialization & unbounded loop fix (Issue #7)", ()
     const workflow = smithers((ctx) => {
       const iter = ctx.iteration ?? 0;
       return (
-        <Wf name="repro-infinity-clamped">
+        <Wf name="repro-infinity">
           <Ralph until={iter >= 7} maxIterations={Infinity} onMaxReached="return-last">
             <Task id="tick" output={outputs.tick}>
               {async () => {
@@ -171,8 +171,7 @@ describe("Ralph maxIterations serialization & unbounded loop fix (Issue #7)", ()
       });
 
       expect(result.status).toBe("finished");
-      // Raw Infinity is clamped to 5 iterations (0..4) by smithers-orchestrator 0.x
-      expect(seenIterations).toEqual([0, 1, 2, 3, 4]);
+      expect(seenIterations).toEqual([0, 1, 2, 3, 4, 5, 6]);
     } finally {
       cleanupDb(dbPath);
     }

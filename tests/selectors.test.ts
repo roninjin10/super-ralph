@@ -102,3 +102,25 @@ describe("Selectors and global job nodeId alignment (Issue #3)", () => {
     expect((selectInterpretConfig(ctx) as any)?.projectName).toBe("MyApp");
   });
 });
+
+describe("selectDiscoverTickets invalid ticket filtering", () => {
+  test("drops tickets with blank IDs and keeps valid tickets", () => {
+    const ctx = makeTestCtx<typeof ralphOutputSchemas>({
+      runId: "run-1",
+      iteration: 0,
+      input: {},
+      outputs: {
+        discover: [{
+          nodeId: "discover",
+          iteration: 0,
+          tickets: [
+            { id: "  ", title: "Invalid", description: "", category: "core", priority: "high" },
+            { id: "valid", title: "Valid", description: "", category: "core", priority: "high" },
+          ],
+        }],
+      },
+    });
+
+    expect(selectDiscoverTickets(ctx).map((ticket) => ticket.id)).toEqual(["valid"]);
+  });
+});

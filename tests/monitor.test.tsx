@@ -3,7 +3,7 @@ import React from "react";
 import { unlinkSync } from "node:fs";
 import { z } from "zod";
 import { createSmithers, Parallel, Ralph, runWorkflow } from "smithers-orchestrator";
-import { Monitor, monitorOutputSchema, startMonitorSession } from "../src/components/Monitor";
+import { Monitor, monitorOutputSchema, startMonitorSession, type MonitorSessionHandle } from "../src/components/Monitor";
 
 function cleanupDb(dbPath: string) {
   for (const suffix of ["", "-wal", "-shm"]) {
@@ -48,6 +48,7 @@ describe("Monitor OpenTUI input & non-blocking Parallel execution (Issues #2, #6
       expect(unhandled).toEqual([]);
     } finally {
       session.stop();
+      await session.renderer.closed;
       cleanupDb(dbPath);
     }
   });
@@ -66,7 +67,7 @@ describe("Monitor OpenTUI input & non-blocking Parallel execution (Issues #2, #6
 
     const completions: string[] = [];
     let maxIterationSeen = -1;
-    const session: { handle?: { stop: () => void } } = {};
+    const session: { handle?: MonitorSessionHandle } = {};
 
     const workflow = smithers((ctx) => {
       const iteration = ctx.iteration ?? 0;
@@ -114,6 +115,8 @@ describe("Monitor OpenTUI input & non-blocking Parallel execution (Issues #2, #6
         rootDir: "/tmp",
       });
 
+      // Monitor uses continueOnFail, so a finished workflow alone can hide a failed renderer.
+      expect(session.handle?.started).toBe(true);
       expect(result.status).toBe("finished");
       expect(maxIterationSeen).toBe(2);
       expect(completions).toEqual([
@@ -124,6 +127,7 @@ describe("Monitor OpenTUI input & non-blocking Parallel execution (Issues #2, #6
     } finally {
       clearTimeout(timeout);
       session.handle?.stop();
+      await session.handle?.renderer.closed;
       cleanupDb(dbPath);
     }
   });

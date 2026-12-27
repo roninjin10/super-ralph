@@ -29,15 +29,13 @@ What the CLI does:
 - Runs a first planning pass that interprets your prompt into `SuperRalph` props (focuses, test/build commands, checks, etc.)
 - Generates a runnable workflow at `.super-ralph/generated/workflow.tsx`
 - Runs Smithers with a built-in OpenTUI monitor
-- Emits throttled status reports every 5 minutes from workflow outputs + git history deltas
-- Detects error patterns and suggests likely fixes
-- If `gh` is installed, prepares issue drafts and prints `gh issue create` commands
+- Uses built-in clarifying questions if neither the Anthropic API nor the Claude CLI is available
 
-Useful options:
+Use `--max-concurrency` to override both the runner and workflow limits with an integer from 1 to 64. Use `--skip-questions` with `--dry-run` to generate files without requesting clarifications. Put `--` before a prompt that starts with two hyphens.
 
 ```bash
-super-ralph ./PROMPT.md --max-concurrency 12 --report-interval-minutes 5
-super-ralph ./PROMPT.md --dry-run
+super-ralph ./PROMPT.md --max-concurrency 12
+super-ralph ./PROMPT.md --dry-run --skip-questions
 ```
 
 ## Usage

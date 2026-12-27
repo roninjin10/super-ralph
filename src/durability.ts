@@ -28,6 +28,12 @@ export function loadCrossRunTicketState(dbPath: string): CrossRunTicketState[] {
     { table: "research", suffix: "research", stage: "research" },
   ];
 
+  // Smithers 0.15 records the start order here. Legacy exports may only
+  // contain the output tables, so do not require the run metadata.
+  const hasRunTimes = db.prepare(
+    "SELECT 1 FROM pragma_table_info('_smithers_runs') WHERE name = 'created_at_ms'"
+  ).get();
+
   const ticketStages = new Map<string, CrossRunTicketState>();
 
   for (const { table, suffix, stage } of stages) {
@@ -37,30 +43,33 @@ export function loadCrossRunTicketState(dbPath: string): CrossRunTicketState[] {
       ).get(table);
       if (!tableExists) continue;
 
-      const rows = db.prepare(
-        `SELECT DISTINCT node_id, run_id, MAX(iteration) as iteration FROM "${table}" GROUP BY node_id`
-      ).all() as Array<{ node_id: string; run_id: string; iteration: number }>;
+      // Iterations are local to a run. Select its last result first, then
+      // prefer a completed merge over attempts from any other run.
+      const rows = db.prepare(`
+        WITH ranked AS (
+          SELECT t.node_id, t.run_id, t.iteration,
+                 ${stage === "land" ? "COALESCE(t.merged, 0)" : "0"} AS landed,
+                 ${hasRunTimes ? "r.created_at_ms" : "NULL"} AS created,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY t.node_id, t.run_id ORDER BY t.iteration DESC
+                 ) AS attempt
+          FROM "${table}" AS t
+          ${hasRunTimes ? "LEFT JOIN _smithers_runs AS r ON r.run_id = t.run_id" : ""}
+        )
+        SELECT node_id, run_id, iteration, landed FROM ranked WHERE attempt = 1
+        ORDER BY node_id, landed DESC, created DESC, run_id DESC
+      `).all() as Array<{ node_id: string; run_id: string; iteration: number; landed: number }>;
 
       for (const row of rows) {
         const ticketId = row.node_id.replace(`:${suffix}`, "");
         if (ticketId === row.node_id && suffix !== "land") continue;
 
         if (!ticketStages.has(ticketId)) {
-          let actuallyLanded = false;
-          if (stage === "land") {
-            try {
-              const landRow = db.prepare(
-                `SELECT merged FROM land WHERE node_id = ? ORDER BY iteration DESC LIMIT 1`
-              ).get(row.node_id) as { merged: number } | undefined;
-              actuallyLanded = landRow?.merged === 1;
-            } catch {}
-          }
-
           ticketStages.set(ticketId, {
             ticketId,
             latestRunId: row.run_id,
             pipelineStage: stage,
-            landed: actuallyLanded,
+            landed: row.landed === 1,
             iteration: row.iteration,
           });
         }

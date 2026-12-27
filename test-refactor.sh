@@ -1,7 +1,9 @@
 #!/bin/bash
 # Quick test of the refactored Super Ralph CLI
 
-set -e
+set -eu
+project=$(mktemp -d)
+trap 'rm -rf "$project"' EXIT
 
 echo "🧪 Testing Super Ralph Refactored CLI"
 echo "======================================"
@@ -15,27 +17,27 @@ echo ""
 
 # Test 2: Dry run to generate workflow files
 echo "Test 2: Dry run workflow generation"
-bun src/cli/index.ts "Test workflow refactoring" --dry-run --skip-questions --cwd /tmp/test-sr
+bun src/cli/index.ts "Test workflow refactoring" --dry-run --skip-questions --cwd "$project"
 echo "✅ Dry run completed"
 echo ""
 
 # Test 3: Check generated files
 echo "Test 3: Verify generated files exist"
-if [ -f "/tmp/test-sr/.super-ralph/generated/workflow.tsx" ]; then
+if [ -f "$project/.super-ralph/generated/workflow.tsx" ]; then
   echo "✅ workflow.tsx generated"
 else
   echo "❌ workflow.tsx missing"
   exit 1
 fi
 
-if [ -f "/tmp/test-sr/.super-ralph/generated/preload.ts" ]; then
+if [ -f "$project/.super-ralph/generated/preload.ts" ]; then
   echo "✅ preload.ts generated"
 else
   echo "❌ preload.ts missing"
   exit 1
 fi
 
-if [ -f "/tmp/test-sr/.super-ralph/generated/bunfig.toml" ]; then
+if [ -f "$project/.super-ralph/generated/bunfig.toml" ]; then
   echo "✅ bunfig.toml generated"
 else
   echo "❌ bunfig.toml missing"
@@ -44,35 +46,35 @@ fi
 
 echo ""
 echo "Test 4: Verify workflow structure"
-if grep -q "ClarifyingQuestions" /tmp/test-sr/.super-ralph/generated/workflow.tsx; then
-  echo "✅ ClarifyingQuestions component present"
+if grep -q "const CLARIFICATION_SESSION = null;" "$project/.super-ralph/generated/workflow.tsx"; then
+  echo "✅ Skipped clarification session present"
 else
-  echo "❌ ClarifyingQuestions component missing"
+  echo "❌ Skipped clarification session missing"
   exit 1
 fi
 
-if grep -q "InterpretConfig" /tmp/test-sr/.super-ralph/generated/workflow.tsx; then
+if grep -q "InterpretConfig" "$project/.super-ralph/generated/workflow.tsx"; then
   echo "✅ InterpretConfig component present"
 else
   echo "❌ InterpretConfig component missing"
   exit 1
 fi
 
-if grep -q "Monitor" /tmp/test-sr/.super-ralph/generated/workflow.tsx; then
+if grep -q "Monitor" "$project/.super-ralph/generated/workflow.tsx"; then
   echo "✅ Monitor component present"
 else
   echo "❌ Monitor component missing"
   exit 1
 fi
 
-if grep -q "SuperRalph" /tmp/test-sr/.super-ralph/generated/workflow.tsx; then
+if grep -q "SuperRalph" "$project/.super-ralph/generated/workflow.tsx"; then
   echo "✅ SuperRalph component present"
 else
   echo "❌ SuperRalph component missing"
   exit 1
 fi
 
-if grep -q "<Parallel>" /tmp/test-sr/.super-ralph/generated/workflow.tsx; then
+if grep -q "<Parallel>" "$project/.super-ralph/generated/workflow.tsx"; then
   echo "✅ Parallel execution structure present"
 else
   echo "❌ Parallel execution missing"
@@ -83,4 +85,4 @@ echo ""
 echo "🎉 All tests passed!"
 echo ""
 echo "Generated workflow:"
-head -50 /tmp/test-sr/.super-ralph/generated/workflow.tsx
+head -50 "$project/.super-ralph/generated/workflow.tsx"

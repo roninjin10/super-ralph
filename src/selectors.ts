@@ -23,6 +23,16 @@ export interface Ticket {
 const priorityOrder: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
 const sortByPriority = (a: Ticket, b: Ticket) => (priorityOrder[a.priority] ?? 3) - (priorityOrder[b.priority] ?? 3);
 
+// Every scored section of a category_review output.
+const REVIEW_CATEGORIES = [
+  "specCompliance",
+  "architectureAlignment",
+  "testCoverage",
+  "codeQuality",
+  "testing",
+  "jjNativeCompliance",
+] as const;
+
 function toStringList(value: unknown): string[] | undefined {
   if (Array.isArray(value)) {
     const list = value.map((v) => String(v).trim()).filter(Boolean);
@@ -84,7 +94,12 @@ export function selectReviewTickets(
       }
     }
     if (review && (review as any).overallSeverity !== "none") {
-      summaryParts.push(`${id} (${(review as any).overallSeverity}): ${(review as any).specCompliance?.feedback}`);
+      const failing = REVIEW_CATEGORIES
+        .map((key) => (review as any)[key])
+        .filter((category) => category?.feedback && category.severity && category.severity !== "none")
+        .map((category) => category.feedback);
+      const feedback = failing.length > 0 ? failing.join("; ") : ((review as any).specCompliance?.feedback ?? "No feedback provided");
+      summaryParts.push(`${id} (${(review as any).overallSeverity}): ${feedback}`);
     }
   }
 

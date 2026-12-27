@@ -36,7 +36,7 @@ Usage:
 
 Options:
   --cwd <path>                    Repo root (default: current directory)
-  --max-concurrency <n>           Workflow max concurrency override
+  --max-concurrency <n>           Workflow max concurrency override (1–64)
   --run-id <id>                   Explicit Smithers run id
   --dry-run                       Generate workflow files but do not execute
   --skip-questions                Skip the clarifying questions phase
@@ -48,6 +48,9 @@ Examples:
   super-ralph "Add authentication" --skip-questions
 `);
 }
+
+// Flags that never take a value, so the token after them stays positional.
+const BOOLEAN_FLAGS = new Set(["dry-run", "skip-questions", "help"]);
 
 function parseArgs(argv: string[]): ParsedArgs {
   const positional: string[] = [];
@@ -61,12 +64,24 @@ function parseArgs(argv: string[]): ParsedArgs {
     }
 
     const key = token.slice(2);
-    const next = argv[i + 1];
-    if (!next || next.startsWith("--")) {
+    if (key === "") {
+      positional.push(...argv.slice(i + 1));
+      break;
+    }
+    if (BOOLEAN_FLAGS.has(key)) {
       flags[key] = true;
       continue;
     }
 
+    if (!["cwd", "max-concurrency", "run-id"].includes(key)) {
+      throw new Error(`Unknown option ${token}`);
+    }
+    const next = argv[i + 1];
+    if (!next?.trim() || next.startsWith("--")) throw new Error(`Missing value for ${token}`);
+    if (key === "max-concurrency" &&
+        (!Number.isInteger(Number(next)) || Number(next) < 1 || Number(next) > 64)) {
+      throw new Error("--max-concurrency requires an integer between 1 and 64");
+    }
     flags[key] = next;
     i += 1;
   }
@@ -184,8 +199,8 @@ function buildFallbackConfig(repoRoot: string, promptSpecPath: string, packageSc
     testCmds.rust = testCmds.rust ?? "cargo test";
   }
 
-  if (Object.keys(buildCmds).length === 0) {
-    buildCmds.verify = runner === "bun" ? "bun run typecheck" : "echo \"Add build/typecheck command\"";
+  if (runner !== "bun" && Object.keys(buildCmds).length === 0) {
+    buildCmds.verify = "echo \"Add build/typecheck command\"";
   }
 
   if (Object.keys(testCmds).length === 0) {
@@ -284,8 +299,9 @@ export function renderWorkflowFile(params: {
   detectedAgents: { claude: boolean; codex: boolean };
   fallbackConfig: any;
   clarificationSession: any | null;
+  configOverrides?: { maxConcurrency?: number };
 }): string {
-  const { promptText, promptSpecPath, repoRoot, dbPath, packageScripts, detectedAgents, fallbackConfig, clarificationSession } = params;
+  const { promptText, promptSpecPath, repoRoot, dbPath, packageScripts, detectedAgents, fallbackConfig, clarificationSession, configOverrides = {} } = params;
 
   // Determine import strategy:
   // If target repo is super-ralph itself, use relative imports
@@ -321,6 +337,7 @@ const PROMPT_SPEC_PATH = ${JSON.stringify(promptSpecPath)};
 const PACKAGE_SCRIPTS = ${JSON.stringify(packageScripts, null, 2)};
 const FALLBACK_CONFIG = ${JSON.stringify(fallbackConfig, null, 2)};
 const CLARIFICATION_SESSION = ${JSON.stringify(clarificationSession)};
+const CONFIG_OVERRIDES = ${JSON.stringify(configOverrides)};
 
 const { smithers, outputs, Workflow } = createSmithers(
   ralphOutputSchemas,
@@ -361,7 +378,10 @@ const reviewingAgent = choose("codex", "Review for regressions, spec drift, and 
 const reportingAgent = choose("claude", "Write concise, accurate ticket status reports.");
 
 export default smithers((ctx) => {
-  const interpretedConfig = (ctx.latest("interpret_config", "interpret-config") as any) || FALLBACK_CONFIG;
+  const interpretedConfig = {
+    ...((ctx.latest("interpret_config", "interpret-config") as any) || FALLBACK_CONFIG),
+    ...CONFIG_OVERRIDES,
+  };
 
   return (
     <Workflow name="super-ralph-full">
@@ -437,6 +457,7 @@ async function runClarifyingQuestions(
   promptText: string,
   repoRoot: string,
   packageScripts: Record<string, string>,
+  claudeAvailable: boolean,
 ): Promise<any> {
   const scriptsBlock = Object.entries(packageScripts)
     .map(([name, cmd]) => `- ${name}: ${cmd}`)
@@ -517,26 +538,32 @@ Return ONLY valid JSON (no markdown fences, no commentary):
     clearInterval(spinInterval);
     process.stdout.write("\r\x1b[K");
 
-    // Fallback to claude --print if API call fails (e.g. no API key)
-    console.log("⚠️  API call failed, falling back to claude CLI...\n");
-    const claudeEnv = { ...process.env, ANTHROPIC_API_KEY: "" };
-    delete (claudeEnv as any).CLAUDECODE;
-    const fallbackProc = Bun.spawn([
-      "claude", "--print", "--output-format", "text", "--model", "claude-opus-4-6",
-      questionGenPrompt,
-    ], {
-      cwd: repoRoot,
-      stdout: "pipe",
-      stderr: "pipe",
-      env: claudeEnv,
-    });
-    const fallbackOut = await new Response(fallbackProc.stdout).text();
-    const fallbackErr = await new Response(fallbackProc.stderr).text();
-    const fallbackCode = await fallbackProc.exited;
-    if (fallbackCode !== 0 || !fallbackOut.trim()) {
-      throw new Error(`claude --print failed (code ${fallbackCode}): ${fallbackErr}`);
+    if (!claudeAvailable) {
+      console.log("⚠️  API call failed and no claude CLI is available. Using the built-in questions.\n");
+      const { getClarificationQuestions } = await import("./clarifications.ts");
+      claudeResult = JSON.stringify({ questions: getClarificationQuestions() });
+    } else {
+      // Fallback to claude --print if API call fails (e.g. no API key)
+      console.log("⚠️  API call failed, falling back to claude CLI...\n");
+      const claudeEnv = { ...process.env, ANTHROPIC_API_KEY: "" };
+      delete (claudeEnv as any).CLAUDECODE;
+      const fallbackProc = Bun.spawn([
+        "claude", "--print", "--output-format", "text", "--model", "claude-opus-4-6",
+        questionGenPrompt,
+      ], {
+        cwd: repoRoot,
+        stdout: "pipe",
+        stderr: "pipe",
+        env: claudeEnv,
+      });
+      const fallbackOut = await new Response(fallbackProc.stdout).text();
+      const fallbackErr = await new Response(fallbackProc.stderr).text();
+      const fallbackCode = await fallbackProc.exited;
+      if (fallbackCode !== 0 || !fallbackOut.trim()) {
+        throw new Error(`claude --print failed (code ${fallbackCode}): ${fallbackErr}`);
+      }
+      claudeResult = fallbackOut.trim();
     }
-    claudeResult = fallbackOut.trim();
   }
 
   // Parse the JSON response — extract JSON from possible markdown fences
@@ -651,8 +678,13 @@ async function main() {
   // Step 1: Clarifying questions (unless --skip-questions)
   let clarificationSession: any = null;
   if (!parsed.flags["skip-questions"]) {
-    clarificationSession = await runClarifyingQuestions(promptText, repoRoot, packageScripts);
+    clarificationSession = await runClarifyingQuestions(promptText, repoRoot, packageScripts, detectedAgents.claude);
   }
+
+  const requestedConcurrency = typeof parsed.flags["max-concurrency"] === "string"
+    ? Number(parsed.flags["max-concurrency"])
+    : null;
+  const maxConcurrencyOverride = requestedConcurrency ?? fallbackConfig.maxConcurrency;
 
   // Generate workflow file
   const workflowPath = join(generatedDir, "workflow.tsx");
@@ -669,6 +701,7 @@ async function main() {
     detectedAgents: { claude: detectedAgents.claude, codex: detectedAgents.codex },
     fallbackConfig,
     clarificationSession,
+    configOverrides: requestedConcurrency === null ? {} : { maxConcurrency: maxConcurrencyOverride },
   });
 
   await writeFile(workflowPath, workflowSource, "utf8");
@@ -686,27 +719,22 @@ async function main() {
     }
   }
 
-  // Create preload - check if we have a shared preload from super-ralph source
+  // Use the source preload for execution when available.
   const superRalphPreload = join(superRalphSourceRoot, "preload.ts");
   const useSharedPreload = existsSync(superRalphPreload);
 
-  if (!useSharedPreload) {
-    await writeFile(
-      preloadPath,
-      `import { mdxPlugin } from "smithers-orchestrator/mdx-plugin";\n\nmdxPlugin();\n`,
-      "utf8",
-    );
-  }
+  // Always written: the generated bunfig.toml references it.
+  await writeFile(
+    preloadPath,
+    `import { mdxPlugin } from "smithers-orchestrator/mdx-plugin";\n\nmdxPlugin();\n`,
+    "utf8",
+  );
 
   await writeFile(bunfigPath, `preload = ["./preload.ts"]\n`, "utf8");
 
   const runId = typeof parsed.flags["run-id"] === "string"
     ? String(parsed.flags["run-id"])
     : `sr-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
-
-  const maxConcurrencyOverride = typeof parsed.flags["max-concurrency"] === "string"
-    ? Math.max(1, Number(parsed.flags["max-concurrency"]) || fallbackConfig.maxConcurrency)
-    : fallbackConfig.maxConcurrency;
 
   console.log(`📁 Repo: ${repoRoot}`);
   console.log(`📝 Prompt: ${promptSourcePath || "inline"}`);

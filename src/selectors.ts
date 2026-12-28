@@ -35,7 +35,12 @@ const REVIEW_CATEGORIES = [
 
 function toStringList(value: unknown): string[] | undefined {
   if (Array.isArray(value)) {
-    const list = value.map((v) => String(v).trim()).filter(Boolean);
+    const list: string[] = [];
+    for (const item of value) {
+      if (typeof item !== "string") continue;
+      const text = item.trim();
+      if (text) list.push(text);
+    }
     return list.length > 0 ? list : undefined;
   }
   if (typeof value === "string") {

@@ -5,7 +5,9 @@
  * Shows visual tabs at the top for all questions with ←/→ navigation
  */
 
+import { on } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
+import { emitKeypressEvents } from "node:readline";
 import { answerBox, hintRows, questionWidth, removeLastCharacter, renderTabs } from "./question-layout.ts";
 import type { ClarificationQuestion, ClarificationAnswer } from "./clarifications.ts";
 
@@ -15,7 +17,28 @@ type AnswerState = {
   value: string;
 };
 
+// Keep one decoder and event queue across questions. A single paste can
+// include Return and the first keys for the next prompt.
+async function* readKeys(): AsyncGenerator<string> {
+  if (process.stdin.isTTY) process.stdin.setRawMode(true);
+  try {
+    process.stdin.setEncoding("utf8");
+    emitKeypressEvents(process.stdin);
+    let afterReturn = false;
+    for await (const [, key] of on(process.stdin, "keypress", { close: ["end"] })) {
+      const sequence = key.sequence;
+      if (sequence === "\u0003") throw new Error("Cancelled");
+      if (!(afterReturn && sequence === "\n")) yield sequence;
+      afterReturn = sequence === "\r";
+    }
+  } finally {
+    if (process.stdin.isTTY) process.stdin.setRawMode(false);
+    process.stdin.pause();
+  }
+}
+
 async function promptMultipleChoice(params: {
+  keys: AsyncGenerator<string>;
   question: string;
   choices: Array<{ label: string; description: string }>;
   questionIndex: number;
@@ -24,154 +47,143 @@ async function promptMultipleChoice(params: {
   allowCustom?: boolean;
   previousAnswer?: AnswerState;
 }): Promise<{ index: number; isCustom: boolean; customValue?: string; navigateTo?: number }> {
-  return await new Promise((resolve) => {
-    let selectedIndex = params.previousAnswer?.index ?? 0;
-    let needsAnswer = false;
-    let customInputValue = params.previousAnswer?.isCustom ? params.previousAnswer.value : "";
-    const totalChoices = params.choices.length + (params.allowCustom ? 1 : 0);
+  let selectedIndex = params.previousAnswer?.index ?? 0;
+  let needsAnswer = false;
+  let customInputValue = params.previousAnswer?.isCustom ? params.previousAnswer.value : "";
+  const totalChoices = params.choices.length + (params.allowCustom ? 1 : 0);
 
-    if (selectedIndex >= totalChoices) selectedIndex = 0;
+  if (selectedIndex >= totalChoices) selectedIndex = 0;
 
-    if (process.stdin.isTTY) {
-      process.stdin.setRawMode(true);
+  const render = () => {
+    process.stdout.write("\x1B[2J\x1B[H");
+
+    const width = questionWidth();
+    const editing = params.allowCustom && selectedIndex === params.choices.length;
+    const compact = width < 56 || (process.stdout.rows || 24) < 24;
+    console.log(renderTabs(params.questionIndex, params.answered, width));
+    console.log("");
+
+    // Progress
+    console.log(`\x1b[1mQuestion ${params.questionIndex + 1} of ${params.totalQuestions}\x1b[0m\n`);
+
+    // Question
+    console.log(`${params.question}\n`);
+
+    // Choices
+    for (let i = 0; i < params.choices.length; i++) {
+      const choice = params.choices[i];
+      const prefix = i === selectedIndex ? "→ " : "  ";
+      const highlight = i === selectedIndex ? "\x1b[1m\x1b[36m" : "";
+      const reset = i === selectedIndex ? "\x1b[0m" : "";
+      console.log(`${highlight}${prefix}${i + 1}. ${choice.label}${reset}`);
+      if (!compact || i === selectedIndex) console.log(`     ${choice.description}`);
+      if (!compact) console.log("");
     }
-    process.stdin.resume();
-    process.stdin.setEncoding("utf8");
 
-    const render = () => {
-      process.stdout.write("\x1B[2J\x1B[H");
+    if (params.allowCustom) {
+      const customIndex = params.choices.length;
+      const prefix = editing ? "→ " : "  ";
+      const highlight = editing ? "\x1b[1m\x1b[36m" : "";
+      const reset = editing ? "\x1b[0m" : "";
 
-      const width = questionWidth();
-      const editing = params.allowCustom && selectedIndex === params.choices.length;
-      const compact = width < 56 || (process.stdout.rows || 24) < 24;
-      console.log(renderTabs(params.questionIndex, params.answered, width));
-      console.log("");
+      console.log(`${highlight}${prefix}${customIndex + 1}. Custom Answer${reset}`);
+      if (!compact && !editing) console.log("     Write your own answer");
 
-      // Progress
-      console.log(`\x1b[1mQuestion ${params.questionIndex + 1} of ${params.totalQuestions}\x1b[0m\n`);
-
-      // Question
-      console.log(`${params.question}\n`);
-
-      // Choices
-      for (let i = 0; i < params.choices.length; i++) {
-        const choice = params.choices[i];
-        const prefix = i === selectedIndex ? "→ " : "  ";
-        const highlight = i === selectedIndex ? "\x1b[1m\x1b[36m" : "";
-        const reset = i === selectedIndex ? "\x1b[0m" : "";
-        console.log(`${highlight}${prefix}${i + 1}. ${choice.label}${reset}`);
-        if (!compact || i === selectedIndex) console.log(`     ${choice.description}`);
-        if (!compact) console.log("");
+      if (editing) {
+        console.log("\x1b[1m\x1b[33m✎ Your answer:\x1b[0m");
+        console.log(answerBox(customInputValue, width));
+        if (needsAnswer) console.log("Type an answer or choose a preset.");
       }
+    }
 
-      if (params.allowCustom) {
-        const customIndex = params.choices.length;
-        const prefix = editing ? "→ " : "  ";
-        const highlight = editing ? "\x1b[1m\x1b[36m" : "";
-        const reset = editing ? "\x1b[0m" : "";
+    const hints = [
+      "↑↓ Choices", "←→ Questions", "Enter Confirm",
+      ...(!editing ? [`1–${Math.min(9, totalChoices)} Select`] : []),
+      ...(!editing && params.questionIndex === params.totalQuestions - 1 ? ["F Finish"] : []),
+      "Ctrl+C Cancel",
+    ];
+    console.log("\x1b[90m" + "─".repeat(width) + "\x1b[0m");
+    console.log(hintRows(hints, width));
+  };
 
-        console.log(`${highlight}${prefix}${customIndex + 1}. Custom Answer${reset}`);
-        if (!compact && !editing) console.log("     Write your own answer");
+  process.stdout.on("resize", render);
+  render();
 
-        if (editing) {
-          console.log("\x1b[1m\x1b[33m✎ Your answer:\x1b[0m");
-          console.log(answerBox(customInputValue, width));
-          if (needsAnswer) console.log("Type an answer or choose a preset.");
-        }
-      }
+  // A paste emits one keypress per code point. Draw once per batch.
+  let redraw: ReturnType<typeof setImmediate> | undefined;
+  const scheduleRender = () => {
+    redraw ??= setImmediate(() => {
+      redraw = undefined;
+      render();
+    });
+  };
 
-      const hints = [
-        "↑↓ Choices", "←→ Questions", "Enter Confirm",
-        ...(!editing ? [`1–${Math.min(9, totalChoices)} Select`] : []),
-        ...(!editing && params.questionIndex === params.totalQuestions - 1 ? ["F Finish"] : []),
-        "Ctrl+C Cancel",
-      ];
-      console.log("\x1b[90m" + "─".repeat(width) + "\x1b[0m");
-      console.log(hintRows(hints, width));
-    };
-
-    process.stdout.on("resize", render);
-    render();
-
-    const onKeypress = async (key: string) => {
+  try {
+    while (true) {
+      const { done, value: key } = await params.keys.next();
+      if (done) throw new Error("Input ended before all questions were answered.");
       const isOnCustomOption = params.allowCustom && selectedIndex === params.choices.length;
 
       if (key === "\u001b[A" || key === "\u001b[B") {
         const step = key === "\u001b[A" ? -1 : 1;
         selectedIndex = (selectedIndex + step + totalChoices) % totalChoices;
         needsAnswer = false;
-        render();
+        scheduleRender();
       } else if (key === "\u001b[D" || key === "\u001b[C" || (!isOnCustomOption && (key === "," || key === "."))) {
         // Keep punctuation literal in the editor. An empty custom row has
         // no corresponding preset to save when leaving the question.
         if (isOnCustomOption && !customInputValue.trim()) {
           needsAnswer = true;
-          render();
-          return;
+          scheduleRender();
+          continue;
         }
         const direction = (key === "\u001b[D" || key === ",") ? -1 : 1;
         const newIndex = params.questionIndex + direction;
         if (newIndex >= 0 && newIndex < params.totalQuestions) {
-          cleanup();
-          resolve({
+          return {
             index: selectedIndex,
             isCustom: !!isOnCustomOption,
             customValue: customInputValue.trim(),
             navigateTo: newIndex
-          });
+          };
         }
       } else if (!isOnCustomOption && (key === "f" || key === "F")) {
         if (params.questionIndex === params.totalQuestions - 1) {
-          cleanup();
-          resolve({ index: selectedIndex, isCustom: false });
+          return { index: selectedIndex, isCustom: false };
         }
       } else if (key === "\r" || key === "\n") {
         if (isOnCustomOption) {
           if (customInputValue.trim()) {
-            cleanup();
-            resolve({ index: params.choices.length, isCustom: true, customValue: customInputValue.trim() });
+            return { index: params.choices.length, isCustom: true, customValue: customInputValue.trim() };
           } else {
             needsAnswer = true;
-            render();
+            scheduleRender();
           }
         } else {
-          cleanup();
-          resolve({ index: selectedIndex, isCustom: false });
+          return { index: selectedIndex, isCustom: false };
         }
-      } else if (key === "\u0003") {
-        cleanup();
-        console.log("\n\nCancelled");
-        process.exit(1);
       } else if (key === "\u007f" || key === "\b") {
         if (isOnCustomOption && customInputValue.length > 0) {
           customInputValue = removeLastCharacter(customInputValue);
           needsAnswer = false;
-          render();
+          scheduleRender();
         }
       } else if (key && !/[\x00-\x1f\x7f-\x9f]/.test(key)) {
         const num = key.length === 1 ? Number(key) : NaN;
         if (!isNaN(num) && num >= 1 && num <= totalChoices && !isOnCustomOption) {
           selectedIndex = num - 1;
-          render();
+          scheduleRender();
         } else if (isOnCustomOption) {
           customInputValue += key;
           needsAnswer = false;
-          render();
+          scheduleRender();
         }
       }
-    };
-
-    const cleanup = () => {
-      process.stdout.removeListener("resize", render);
-      process.stdin.removeListener("data", onKeypress);
-      if (process.stdin.isTTY) {
-        process.stdin.setRawMode(false);
-      }
-      process.stdin.pause();
-    };
-
-    process.stdin.on("data", onKeypress);
-  });
+    }
+  } finally {
+    if (redraw) clearImmediate(redraw);
+    process.stdout.removeListener("resize", render);
+  }
 }
 
 async function main() {
@@ -199,11 +211,13 @@ async function main() {
 
   let currentQuestionIndex = 0;
 
+  const keys = readKeys();
   while (currentQuestionIndex < questions.length) {
     const q = questions[currentQuestionIndex];
     const previousState = answerStates[currentQuestionIndex];
 
     const result = await promptMultipleChoice({
+      keys,
       question: q.question,
       choices: q.choices,
       questionIndex: currentQuestionIndex,
@@ -236,6 +250,8 @@ async function main() {
       currentQuestionIndex++;
     }
   }
+
+  await keys.return(undefined);
 
   // Build final answers
   for (let i = 0; i < questions.length; i++) {

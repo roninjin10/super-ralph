@@ -31,12 +31,12 @@ test("custom answers scroll with the cursor and delete whole graphemes", () => {
   expect(removeLastCharacter("a👩‍💻")).toBe("a");
 });
 
-test("typing punctuation and F in a custom answer never switches questions or finishes", async () => {
+test("custom answers keep punctuation and F, handle split arrows and accept pasted text with Return", async () => {
   const dir = await mkdtemp(join(tmpdir(), "ralph-questions-"));
   const input = join(dir, "questions.json");
   const output = join(dir, "answers.json");
   const question = { question: "Choose", choices: [{ label: "A", description: "first" }] };
-  await Bun.write(input, JSON.stringify({ questions: [question, question] }));
+  await Bun.write(input, JSON.stringify({ questions: [question, question, question] }));
   const child = Bun.spawn([process.execPath, "src/cli/interactive-questions.ts", input, output], {
     stdin: "pipe", stdout: "pipe", stderr: "inherit",
   });
@@ -61,14 +61,19 @@ test("typing punctuation and F in a custom answer never switches questions or fi
     expect(await frame("\x1b[C")).toContain("Type an answer");
     for (const key of ["1", "f", ",", ".", "好"]) await frame(key);
     expect(await frame("\r")).toContain("Question 2");
+    // Wait for the redraw from "1" so the arrow has to span two reads.
+    await frame("1\x1b[");
+    expect(await frame("A")).toContain("Your answer");
+    expect(await frame("hello\r")).toContain("Question 3");
     await frame("\x1b[A");
     await frame("F");
-    await frame("inal");
+    await frame("inal👩‍💻");
+    await frame("\x7f");
     child.stdin.write("\r");
     await child.stdin.flush();
     expect(await child.exited).toBe(0);
     const { answers } = await Bun.file(output).json();
-    expect(answers.map((a: { answer: string }) => a.answer)).toEqual(["1f,.好", "Final"]);
+    expect(answers.map((a: { answer: string }) => a.answer)).toEqual(["1f,.好", "hello", "Final"]);
   } finally {
     child.kill();
     await rm(dir, { recursive: true, force: true });

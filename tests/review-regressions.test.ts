@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { getClarificationQuestions } from "../src/cli/clarifications";
+import manifest from "../package.json";
+import { getClarificationQuestions, type ClarificationQuestion, parseClarificationSession } from "../src/cli/clarifications";
 import { getResumableTickets, loadCrossRunTicketState } from "../src/durability";
 import { selectReviewTickets } from "../src/selectors";
 
@@ -26,8 +27,12 @@ function write(path: string, content: string, mode = 0o644) {
   chmodSync(path, mode);
 }
 
-// Runs the real CLI with only stub executables on PATH: jj and codex exist, claude does not.
-function runCli(args: string[], repoFiles: Record<string, string> = {}) {
+// Only the stubs and the questionnaire's Bun runtime are available on PATH.
+function runCli(
+  args: string[],
+  repoFiles: Record<string, string> = {},
+  options: { missingSmithers?: boolean; questions?: ClarificationQuestion[] } = {},
+) {
   const root = tempDir();
   const repo = join(root, "repo");
   const bin = join(root, "bin");
@@ -36,25 +41,78 @@ function runCli(args: string[], repoFiles: Record<string, string> = {}) {
   stub("which", `[ -x "${bin}/$1" ]`);
   stub("jj", "exit 0");
   stub("codex", "exit 0");
-  // Stands in for the interactive question UI: bun <script> <questions> <answers>
-  stub("bun", `/bin/cp "$2" "${questionsPath}"\necho '{"answers":[]}' > "$3"`);
-  write(join(repo, "node_modules/smithers-orchestrator/src/cli/index.ts"), "");
+  if (options.questions) {
+    const response = join(root, "generated-questions.json");
+    write(response, JSON.stringify({ questions: options.questions }));
+    stub("claude", `/bin/cat "${response}"`);
+  }
+  stub("bun", `/bin/cp "$2" "${questionsPath}"\nexec "${process.execPath}" --no-install "$@"`);
+  let entry = cliPath;
+  if (options.missingSmithers) {
+    // Isolate the CLI from the checkout's own installed peer as well as HOME.
+    entry = join(repo, "src/cli/index.ts");
+    write(entry, readFileSync(cliPath, "utf8"));
+    write(join(repo, "package.json"), JSON.stringify(manifest));
+  } else {
+    write(join(repo, "node_modules/smithers-orchestrator/src/cli/index.ts"), "");
+  }
   for (const [name, content] of Object.entries(repoFiles)) write(join(repo, name), content);
 
-  const proc = Bun.spawnSync([process.execPath, cliPath, ...args], {
+  // Select the second preset, then accept the defaults for any remaining questions.
+  const questions = options.questions ?? getClarificationQuestions();
+  const proc = Bun.spawnSync([process.execPath, "--no-install", entry, ...args], {
     cwd: repo,
     env: { PATH: bin, HOME: root },
+    stdin: Buffer.from("2" + "\r".repeat(questions.length)),
     stdout: "pipe",
     stderr: "pipe",
+    timeout: 4000,
   });
-  return { exitCode: proc.exitCode, generated: join(repo, ".super-ralph/generated"), questionsPath };
+  return {
+    exitCode: proc.exitCode,
+    stderr: proc.stderr.toString(),
+    generated: join(repo, ".super-ralph/generated"),
+    questionsPath,
+  };
 }
 
-test("uses the built-in questions when only codex is installed", () => {
-  const { exitCode, questionsPath } = runCli(["Add auth", "--dry-run"]);
-  expect(exitCode).toBe(0);
-  expect(JSON.parse(readFileSync(questionsPath, "utf8")).questions).toEqual(getClarificationQuestions());
+test("missing Smithers recommends the supported peer range", () => {
+  const { exitCode, stderr, generated } = runCli(["Add auth", "--dry-run"], {}, { missingSmithers: true });
+  expect(exitCode).toBe(1);
+  expect(stderr.trim().split("\n").at(-1)?.trim()).toBe(
+    `bun add smithers-orchestrator@${manifest.peerDependencies["smithers-orchestrator"]}`,
+  );
+  expect(existsSync(generated)).toBe(false);
 });
+
+const twoChoices = [{
+  question: "Who can sign in?",
+  choices: [
+    { label: "Anyone", description: "Open registration", value: "open" },
+    { label: "Members", description: "By invitation only", value: "members" },
+  ],
+}];
+
+for (const questions of [twoChoices, undefined]) {
+  const source = questions ? "generated two-choice" : "built-in fallback";
+  test(`dry run embeds the selected ${source} answers in workflow.tsx`, () => {
+    const { exitCode, stderr, generated, questionsPath } = runCli(["Add auth", "--dry-run"], {}, { questions });
+    expect(exitCode, stderr).toBe(0);
+    const expected = questions ?? getClarificationQuestions();
+    expect(JSON.parse(readFileSync(questionsPath, "utf8")).questions).toEqual(expected);
+    const workflow = readFileSync(join(generated, "workflow.tsx"), "utf8");
+    const session = parseClarificationSession(workflow.match(/^const CLARIFICATION_SESSION = (.+);$/m)?.[1] ?? "");
+    const choice = expected[0].choices[1];
+    expect(session?.answers).toHaveLength(expected.length);
+    expect(session?.answers[0]).toEqual({
+      question: expected[0].question,
+      answer: `${choice.label}: ${choice.description}`,
+      isCustom: false,
+    });
+    expect(session?.summary).toContain(choice.label);
+    expect(readdirSync(join(generated, "../temp"))).toEqual([]);
+  });
+}
 
 for (const args of [
   ["--skip-questions", "--dry-run", "Add auth"],

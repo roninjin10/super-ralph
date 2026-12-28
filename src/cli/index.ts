@@ -21,6 +21,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import manifest from "../../package.json";
 
 type ParsedArgs = {
   positional: string[];
@@ -654,7 +655,8 @@ async function main() {
   const smithersCliPath = findSmithersCliPath(repoRoot);
   if (!smithersCliPath) {
     throw new Error(
-      "Could not find smithers CLI. Install smithers-orchestrator in this repo:\n  bun add smithers-orchestrator",
+      "Could not find the Smithers CLI. Run this command in your repo.\n" +
+      `  bun add smithers-orchestrator@${manifest.peerDependencies["smithers-orchestrator"]}`,
     );
   }
 

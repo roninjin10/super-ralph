@@ -3,6 +3,10 @@
     "tests/max-iterations.test.tsx",
     "tests/selectors.test.ts",
     "tests/mdx-prompts.test.tsx",
-    "tests/question-layout.test.ts"
+    "tests/question-layout.test.ts",
+    "tests/review-regressions.test.ts",
+    "tests/benchmark-output.test.ts",
+    "tests/cli-workflow-generation.test.tsx",
+    "tests/monitor.test.tsx"
   ]
 }

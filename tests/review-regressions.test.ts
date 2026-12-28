@@ -176,3 +176,12 @@ test("literal terminator protects prompts that look like options", () => {
   expect(exitCode).toBe(0);
   expect(readFileSync(join(generated, "PROMPT.md"), "utf8")).toBe("--draft\n");
 });
+
+test("dry-run preserves both concurrency limits in the generated workflow", () => {
+  for (const n of [1, 64]) {
+    const { exitCode, generated } = runCli(["--skip-questions", "--dry-run", "--max-concurrency", String(n), "Add auth"]);
+    expect(exitCode).toBe(0);
+    const workflow = readFileSync(join(generated, "workflow.tsx"), "utf8");
+    expect(workflow).toContain(`const CONFIG_OVERRIDES = {"maxConcurrency":${n}};`);
+  }
+});

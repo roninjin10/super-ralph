@@ -2,9 +2,7 @@
 
 > Reusable Ralph workflow - ticket-driven development with multi-agent review loops
 
-An opinionated [Smithers](https://smithers.sh) workflow. You just provide the specs, this workflow does the rest.
-
-Supports subscriptions.
+An opinionated [Smithers](https://smithers.sh) workflow. Provide a spec to generate a ticket workflow. The dry run writes files locally. Completing tickets requires configured agents and a running workflow.
 
 ## Installation
 
@@ -31,7 +29,7 @@ What the CLI does:
 - Runs Smithers with a built-in OpenTUI monitor
 - Uses built-in clarifying questions if neither the Anthropic API nor the Claude CLI is available
 
-Use `--max-concurrency` to override both the runner and workflow limits with an integer from 1 to 64. Use `--skip-questions` with `--dry-run` to generate files without requesting clarifications. Put `--` before a prompt that starts with two hyphens.
+Use `--max-concurrency` to override both the runner and workflow limits with an integer from 1 to 64. Use `--skip-questions` with `--dry-run` to generate files without requesting clarifications. Put `--` before a prompt that starts with two hyphens. The [CLI tests](tests/review-regressions.test.ts) check that 1 and 64 reach the generated workflow and that 0, 65 and fractional limits fail before generation.
 
 ```bash
 super-ralph ./PROMPT.md --max-concurrency 12
@@ -250,7 +248,7 @@ The [iteration tests](tests/max-iterations.test.tsx) check that a limit of one s
 Run the linked tests from the repository root after installing dependencies.
 
 ```sh
-bun test tests/max-iterations.test.tsx tests/selectors.test.ts tests/mdx-prompts.test.tsx tests/question-layout.test.ts
+bun test tests/max-iterations.test.tsx tests/selectors.test.ts tests/mdx-prompts.test.tsx tests/question-layout.test.ts tests/review-regressions.test.ts tests/benchmark-output.test.ts tests/cli-workflow-generation.test.tsx tests/monitor.test.tsx
 ```
 
 If you change a linked test, update this page in the same change. [How Smithers checks the links](https://github.com/smithersai/action/blob/2c1ef951d3fdb397325333f7c3a26429e5a315af/docs/impact.md)
@@ -262,4 +260,6 @@ Run `bun run bench` from the checkout. It times `selectAllTickets` with
 review. The in-memory index excludes database reads. Each JSON line reports
 milliseconds per selection for nine batches after warmup, plus their median.
 The script checks review precedence, ordering and both partitions. Compare
-medians and the sample spread on the same host and Bun version.
+medians and the sample spread on the same host and Bun version. The
+[output test](tests/benchmark-output.test.ts) runs the benchmark and independently
+recomputes each median from the nine samples. It does not prescribe a speed threshold.

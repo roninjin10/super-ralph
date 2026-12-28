@@ -21,7 +21,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile --ignore-scripts
-      - run: bun test tests/max-iterations.test.tsx tests/selectors.test.ts tests/mdx-prompts.test.tsx tests/question-layout.test.ts
+      - run: bun test tests/max-iterations.test.tsx tests/selectors.test.ts tests/mdx-prompts.test.tsx tests/question-layout.test.ts tests/review-regressions.test.ts tests/benchmark-output.test.ts tests/cli-workflow-generation.test.tsx tests/monitor.test.tsx
       - uses: smithersai/action/docs/native@2c1ef951d3fdb397325333f7c3a26429e5a315af
         with:
           base: ${{ github.event.pull_request.base.sha || github.event.before }}

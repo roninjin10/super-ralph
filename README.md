@@ -242,3 +242,15 @@ These steps default to <SuperRalph.Component when not provided.
 ## License
 
 MIT
+
+## Tested behavior
+
+The [iteration tests](tests/max-iterations.test.tsx) check that a limit of one stays at one and that nonfinite inputs fall back to a finite default. The [layout tests](tests/question-layout.test.ts) check that the active tab and the cursor remain visible on small terminals.
+
+Run the linked tests from the repository root after installing dependencies.
+
+```sh
+bun test tests/max-iterations.test.tsx tests/selectors.test.ts tests/mdx-prompts.test.tsx tests/question-layout.test.ts
+```
+
+If you change a linked test, update this page in the same change. [How Smithers checks the links](https://github.com/smithersai/action/blob/2c1ef951d3fdb397325333f7c3a26429e5a315af/docs/impact.md)

@@ -1,0 +1,8 @@
+{
+  "README.md": [
+    "tests/max-iterations.test.tsx",
+    "tests/selectors.test.ts",
+    "tests/mdx-prompts.test.tsx",
+    "tests/question-layout.test.ts"
+  ]
+}

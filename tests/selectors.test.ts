@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { makeTestCtx } from "./helpers";
 import {
+  selectAllTickets,
   selectDiscoverTickets,
   selectProgressSummary,
   selectInterpretConfig,
@@ -123,4 +124,36 @@ describe("selectDiscoverTickets invalid ticket filtering", () => {
 
     expect(selectDiscoverTickets(ctx).map((ticket) => ticket.id)).toEqual(["valid"]);
   });
+});
+
+test("selectAllTickets partitions the deduplicated queue in priority order", () => {
+  const ctx = makeTestCtx<typeof ralphOutputSchemas>({
+    runId: "queue",
+    iteration: 1,
+    outputs: {
+      category_review: [{
+        nodeId: "codebase-review:docs",
+        suggestedTickets: [{ id: "docs", priority: "low", title: "Review" }],
+      }],
+      discover: [{
+        nodeId: "discover",
+        tickets: [
+          { id: "todo", priority: "low" },
+          { id: "done", priority: "medium" },
+          { id: "docs", priority: "critical" },
+          { id: "retry", priority: "high" },
+        ],
+      }],
+      land: [
+        { nodeId: "docs:land", merged: true },
+        { nodeId: "done:land", merged: true },
+        { nodeId: "retry:land", merged: false },
+      ],
+    },
+  });
+  const { all, completed, unfinished } = selectAllTickets(ctx, [{ id: "docs" }]);
+  expect(all.map(ticket => ticket.id)).toEqual(["docs", "retry", "done", "todo"]);
+  expect(all[0]?.title).toBe("Review");
+  expect(completed).toEqual(["docs", "done"]);
+  expect(unfinished.map(ticket => ticket.id)).toEqual(["retry", "todo"]);
 });

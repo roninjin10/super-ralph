@@ -153,8 +153,12 @@ export function selectAllTickets(
     }
   }
 
-  const completed = selectCompletedTicketIds(ctx, all);
-  const unfinished = all.filter((t) => !completed.includes(t.id));
+  const completed: string[] = [];
+  const unfinished: Ticket[] = [];
+  for (const ticket of all) {
+    if (selectLand(ctx, ticket.id)?.merged === true) completed.push(ticket.id);
+    else unfinished.push(ticket);
+  }
 
   return { all, completed, unfinished };
 }

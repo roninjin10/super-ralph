@@ -42,6 +42,7 @@
     "code-review"
   ],
   "scripts": {
+    "bench": "bun scripts/bench-selectors.mjs",
     "typecheck": "bun scripts/check-mdx-types.ts && tsc --noEmit",
     "test": "bun test",
     "cli": "bun run src/cli/index.ts"

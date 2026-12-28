@@ -254,3 +254,12 @@ bun test tests/max-iterations.test.tsx tests/selectors.test.ts tests/mdx-prompts
 ```
 
 If you change a linked test, update this page in the same change. [How Smithers checks the links](https://github.com/smithersai/action/blob/2c1ef951d3fdb397325333f7c3a26429e5a315af/docs/impact.md)
+
+## Ticket selection benchmark
+
+Run `bun run bench` from the checkout. It times `selectAllTickets` with
+64 and 2,048 discovered tickets, half already merged, and a duplicate from
+review. The in-memory index excludes database reads. Each JSON line reports
+milliseconds per selection for nine batches after warmup, plus their median.
+The script checks review precedence, ordering and both partitions. Compare
+medians and the sample spread on the same host and Bun version.

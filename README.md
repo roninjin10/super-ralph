@@ -29,6 +29,12 @@ What the CLI does:
 - Runs Smithers with a built-in OpenTUI monitor
 - Uses built-in clarifying questions if neither the Anthropic API nor the Claude CLI is available
 
+A dry run still asks questions and writes the workflow. Select **Custom Answer**
+to type or paste your own response, including numbers and punctuation. After
+generation, look for `CLARIFICATION_SESSION` in the workflow to review your
+answers. The [questionnaire guide](docs/CLI_CLARIFICATIONS.md) covers keyboard
+navigation and the saved session format.
+
 Use `--max-concurrency` to override both the runner and workflow limits with an integer from 1 to 64. Use `--skip-questions` with `--dry-run` to generate files without requesting clarifications. Put `--` before a prompt that starts with two hyphens. The [CLI tests](tests/review-regressions.test.ts) check that 1 and 64 reach the generated workflow and that 0, 65 and fractional limits fail before generation.
 
 ```bash

@@ -44,6 +44,12 @@ Selecting **Custom Answer** opens the editor immediately. Type or paste a
 nonblank answer and press **Enter**. Numbers and punctuation are literal text
 while editing. Use **↑** or **↓** to return to the presets.
 
+On a narrow terminal the answer box scrolls to keep the cursor visible. The
+ellipsis means part of your answer is off screen. Backspace removes one visible
+character at a time, including a letter and its combining accent together.
+The [questionnaire tests](../tests/question-layout.test.ts) cover scrolling,
+pasted text and keyboard navigation.
+
 ## Where to find your answers
 
 Open `.super-ralph/generated/workflow.tsx` under the repository root and search

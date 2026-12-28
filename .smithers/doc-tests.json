@@ -8,5 +8,8 @@
     "tests/benchmark-output.test.ts",
     "tests/cli-workflow-generation.test.tsx",
     "tests/monitor.test.tsx"
+  ],
+  "docs/CLI_CLARIFICATIONS.md": [
+    "tests/question-layout.test.ts"
   ]
 }

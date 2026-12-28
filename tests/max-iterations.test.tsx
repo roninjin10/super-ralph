@@ -1,6 +1,8 @@
 import { describe, test, expect } from "bun:test";
 import React from "react";
-import { unlinkSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 import {
   createSmithers,
@@ -17,14 +19,6 @@ import {
 import { ralphOutputSchemas } from "../src/schemas";
 import { makeTestCtx, findXmlElements } from "./helpers";
 
-function cleanupDb(dbPath: string) {
-  for (const suffix of ["", "-wal", "-shm"]) {
-    try {
-      unlinkSync(dbPath + suffix);
-    } catch {}
-  }
-}
-
 // Mirrors smithers-orchestrator 0.x src/utils/parse.ts parseNum()
 function smithersParseNum(value: string | undefined, fallback: number): number {
   const num = value ? Number(value) : NaN;
@@ -40,11 +34,10 @@ describe("Ralph maxIterations serialization & unbounded loop fix (Issue #7)", ()
     // Exercise the older parser behavior that motivated this normalization
     expect(smithersParseNum(String(Infinity), 5)).toBe(5);
 
-    expect(normalizeMaxIterations(undefined)).toBe(DEFAULT_MAX_ITERATIONS);
-    expect(normalizeMaxIterations(Infinity)).toBe(DEFAULT_MAX_ITERATIONS);
-    expect(normalizeMaxIterations(NaN)).toBe(DEFAULT_MAX_ITERATIONS);
-    expect(normalizeMaxIterations(0)).toBe(DEFAULT_MAX_ITERATIONS);
-    expect(normalizeMaxIterations(-10)).toBe(DEFAULT_MAX_ITERATIONS);
+    for (const value of [undefined, Infinity, -Infinity, NaN, 0, -10]) {
+      expect(normalizeMaxIterations(value)).toBe(DEFAULT_MAX_ITERATIONS);
+    }
+    expect(normalizeMaxIterations(1)).toBe(1);
     expect(normalizeMaxIterations(42)).toBe(42);
     expect(normalizeMaxIterations(42.9)).toBe(42);
   });
@@ -90,90 +83,47 @@ describe("Ralph maxIterations serialization & unbounded loop fix (Issue #7)", ()
     }
   });
 
-  test("runWorkflow advances a <Ralph> with DEFAULT_MAX_ITERATIONS past iteration 5", async () => {
-    const dbPath = `/tmp/super-ralph-max-iter-${Date.now()}.db`;
-    cleanupDb(dbPath);
+  const throughSeven = [0, 1, 2, 3, 4, 5, 6];
+  for (const [label, maxIterations, expected] of [
+    ["default limit reaches the stopping condition past five turns", DEFAULT_MAX_ITERATIONS, throughSeven],
+    ["raw Infinity reaches the stopping condition past five turns", Infinity, throughSeven],
+    ["explicit limit stops the workflow before the condition", 3, [0, 1, 2]],
+  ] satisfies Array<[string, number, number[]]>) {
+    test(`runWorkflow: ${label}`, async () => {
+      const rootDir = mkdtempSync(join(tmpdir(), "super-ralph-iterations-"));
+      try {
+        const { Workflow: Wf, Task, smithers, outputs } = createSmithers(
+          { tick: z.object({ iter: z.number() }) },
+          { dbPath: join(rootDir, "workflow.db") },
+        );
+        const seenIterations: number[] = [];
+        const workflow = smithers((ctx) => {
+          const iter = ctx.iteration ?? 0;
+          return (
+            <Wf name="max-iterations">
+              <Ralph until={iter >= 7} maxIterations={maxIterations} onMaxReached="return-last">
+                <Task id="tick" output={outputs.tick}>
+                  {async () => {
+                    seenIterations.push(iter);
+                    return { iter };
+                  }}
+                </Task>
+              </Ralph>
+            </Wf>
+          );
+        });
 
-    const { Workflow: Wf, Task, smithers, outputs } = createSmithers(
-      { tick: z.object({ iter: z.number() }) },
-      { dbPath },
-    );
-
-    const seenIterations: number[] = [];
-
-    const workflow = smithers((ctx) => {
-      const iter = ctx.iteration ?? 0;
-      return (
-        <Wf name="repro-max-iterations">
-          <Ralph until={iter >= 7} maxIterations={DEFAULT_MAX_ITERATIONS} onMaxReached="return-last">
-            <Task id="tick" output={outputs.tick}>
-              {async () => {
-                const current = ctx.iteration ?? 0;
-                seenIterations.push(current);
-                return { iter: current };
-              }}
-            </Task>
-          </Ralph>
-        </Wf>
-      );
-    });
-
-    try {
-      const result = await runWorkflow(workflow, {
-        input: {},
-        maxConcurrency: 2,
-        logDir: null,
-        rootDir: "/tmp",
-      });
-
-      expect(result.status).toBe("finished");
-      // Iterations 0..6 run (7 iterations total — strictly past the clamped limit of 5)
-      expect(seenIterations).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    } finally {
-      cleanupDb(dbPath);
-    }
-  });
-
-  test("Smithers 0.15 honors the stopping condition past five iterations with raw Infinity", async () => {
-    const dbPath = `/tmp/super-ralph-max-iter-inf-${Date.now()}.db`;
-    cleanupDb(dbPath);
-
-    const { Workflow: Wf, Task, smithers, outputs } = createSmithers(
-      { tick: z.object({ iter: z.number() }) },
-      { dbPath },
-    );
-
-    const seenIterations: number[] = [];
-
-    const workflow = smithers((ctx) => {
-      const iter = ctx.iteration ?? 0;
-      return (
-        <Wf name="repro-infinity">
-          <Ralph until={iter >= 7} maxIterations={Infinity} onMaxReached="return-last">
-            <Task id="tick" output={outputs.tick}>
-              {async () => {
-                const current = ctx.iteration ?? 0;
-                seenIterations.push(current);
-                return { iter: current };
-              }}
-            </Task>
-          </Ralph>
-        </Wf>
-      );
-    });
-
-    try {
-      const result = await runWorkflow(workflow, {
-        input: {},
-        maxConcurrency: 2,
-        logDir: null,
-        rootDir: "/tmp",
-      });
-
-      expect(result.status).toBe("finished");
-      expect(seenIterations).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    } finally {
-      cleanupDb(dbPath);
-    }
-  });
+        const result = await runWorkflow(workflow, {
+          input: {},
+          maxConcurrency: 2,
+          logDir: null,
+          rootDir,
+        });
+        expect(result.status).toBe("finished");
+        expect(seenIterations).toEqual(expected);
+      } finally {
+        rmSync(rootDir, { recursive: true, force: true });
+      }
+    }, 30_000); // Each turn goes through the real workflow engine and SQLite.
+  }
 });
